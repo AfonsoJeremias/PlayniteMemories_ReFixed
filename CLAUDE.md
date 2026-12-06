@@ -110,9 +110,10 @@ Note: Adjust path if using Professional or Enterprise edition:
 
 ### Gamepad Shortcut & Feedback
 
-- **Sdl3.cs** - P/Invoke wrapper over `SDL3.dll` (loaded from the plugin folder; requires a 64-bit Playnite)
+- **Sdl3.cs** - P/Invoke wrapper over `SDL3.dll` (loads `SDL3.dll` for 64-bit or `x86\SDL3.dll` for 32-bit Playnite from the plugin folder)
 - **GamepadButtons.cs** - SDL button names/aliases, per-brand friendly names and per-brand default screenshot button (Xbox/Switch: `misc1`, PlayStation: `back`)
 - **GamepadInputManager.cs** - ref-counted polling thread; combos fire on release; supports recording for the settings UI and rumble
+- **PathVariables.cs** - expands %ENV% and Playnite `{Variables}` in user paths
 - **FeedbackManager.cs** - sound, click-through WPF flash overlay and rumble after on-demand captures
 - Settings: `EnableGamepad`, `GamepadUseDefaults`, `GamepadCombos`, `Feedback*`, `ImageFormat`, `JpegQuality`, `CaptureCursor`
 - `Enabled` now gates only timed capture + folder monitor, not the hotkey/gamepad shortcut

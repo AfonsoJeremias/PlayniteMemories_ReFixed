@@ -239,7 +239,7 @@ namespace SharpMemories
 
             if (GamepadManager == null || !GamepadManager.IsAvailable)
             {
-                GamepadStatus = "Gamepad support is unavailable (SDL3.dll missing, or Playnite is not a 64-bit process). See the Playnite log.";
+                GamepadStatus = "Gamepad support is unavailable: " + (Sdl3.LoadError ?? "unknown error") + " (see the Playnite log)";
                 return;
             }
 
@@ -369,7 +369,7 @@ namespace SharpMemories
                 errors.Add("JPEG quality must be between 1 and 100.");
             if (Settings.FeedbackFlashMs < 100 || Settings.FeedbackFlashMs > 2000)
                 errors.Add("Flash duration must be between 100 and 2000 ms.");
-            if (!string.IsNullOrWhiteSpace(Settings.FeedbackSoundPath) && !System.IO.File.Exists(Settings.FeedbackSoundPath))
+            if (!string.IsNullOrWhiteSpace(Settings.FeedbackSoundPath) && !System.IO.File.Exists(PathVariables.Expand(Settings.FeedbackSoundPath)))
                 errors.Add("The custom screenshot sound file does not exist.");
 
             return errors.Count == 0;

@@ -31,11 +31,15 @@ namespace SharpMemories
         private static bool loadAttempted;
         private static bool loaded;
 
+        /// <summary>Human readable reason why SDL3 could not be loaded (shown in the settings).</summary>
+        public static string LoadError { get; private set; }
+
         public static string PluginDirectory =>
             Path.GetDirectoryName(typeof(Sdl3).Assembly.Location);
 
         /// <summary>
-        /// Loads SDL3.dll from the plugin folder (it is not on the default DLL search path).
+        /// Loads the SDL3.dll matching Playnite's bitness from the plugin folder
+        /// (64-bit: SDL3.dll, 32-bit: x86\SDL3.dll). It is not on the default DLL search path.
         /// </summary>
         public static bool EnsureLoaded()
         {
@@ -44,27 +48,30 @@ namespace SharpMemories
 
             try
             {
-                if (!Environment.Is64BitProcess)
-                {
-                    logger.Warn("Playnite is running as a 32-bit process; the bundled SDL3.dll is 64-bit. Gamepad shortcuts are unavailable.");
-                    return false;
-                }
+                bool is64 = Environment.Is64BitProcess;
+                var path = is64
+                    ? Path.Combine(PluginDirectory, "SDL3.dll")
+                    : Path.Combine(PluginDirectory, "x86", "SDL3.dll");
 
-                var path = Path.Combine(PluginDirectory, "SDL3.dll");
                 if (!File.Exists(path))
                 {
-                    logger.Warn($"SDL3.dll not found at '{path}'. Gamepad shortcuts are unavailable.");
+                    LoadError = $"SDL3.dll not found for {(is64 ? "64" : "32")}-bit Playnite: {path}";
+                    logger.Warn(LoadError);
                     return false;
                 }
 
+                // Make sure SDL3's own dependencies are resolved from its folder too
+                SetDllDirectory(Path.GetDirectoryName(path));
                 loaded = LoadLibrary(path) != IntPtr.Zero;
                 if (!loaded)
                 {
-                    logger.Warn($"Failed to load SDL3.dll (Win32 error {Marshal.GetLastWin32Error()}). Is the Visual C++ runtime installed?");
+                    LoadError = $"Failed to load {path} (Win32 error {Marshal.GetLastWin32Error()}). Is the Visual C++ runtime installed?";
+                    logger.Warn(LoadError);
                 }
             }
             catch (Exception e)
             {
+                LoadError = "Error loading SDL3.dll: " + e.Message;
                 logger.Error(e, "Error loading SDL3.dll");
                 loaded = false;
             }
@@ -92,6 +99,9 @@ namespace SharpMemories
 
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         private static extern IntPtr LoadLibrary(string path);
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern bool SetDllDirectory(string path);
 
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
         [return: MarshalAs(UnmanagedType.U1)]

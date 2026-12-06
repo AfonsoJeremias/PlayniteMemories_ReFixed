@@ -32,12 +32,19 @@ namespace SharpMemories
         /// <param name="processId">Game process, used to flash on the monitor the game is on.</param>
         public void Notify(uint? padId, int processId)
         {
-            var s = settings?.Settings;
-            if (s == null) return;
+            try
+            {
+                var s = settings?.Settings;
+                if (s == null) return;
 
-            if (s.FeedbackSound) PlaySound(s.FeedbackSoundPath);
-            if (s.FeedbackRumble && padId.HasValue) gamepad?.Rumble(padId.Value, 0x5000, 0x9000, 220);
-            if (s.FeedbackFlash) Flash(processId, Math.Max(100, Math.Min(2000, s.FeedbackFlashMs)));
+                if (s.FeedbackSound) PlaySound(PathVariables.Expand(s.FeedbackSoundPath));
+                if (s.FeedbackRumble && padId.HasValue) gamepad?.Rumble(padId.Value, 0x5000, 0x9000, 220);
+                if (s.FeedbackFlash) Flash(processId, Math.Max(100, Math.Min(2000, s.FeedbackFlashMs)));
+            }
+            catch (Exception e)
+            {
+                logger.Error(e, "Error giving screenshot feedback");
+            }
         }
 
         private static void PlaySound(string customPath)
@@ -68,7 +75,12 @@ namespace SharpMemories
                 if (dispatcher == null) return;
 
                 var bounds = GetTargetScreenBounds(processId);
-                dispatcher.BeginInvoke(new Action(() => ShowFlashWindow(bounds, durationMs)));
+                dispatcher.BeginInvoke(new Action(() =>
+                {
+                    // An exception escaping a dispatcher callback would crash Playnite
+                    try { ShowFlashWindow(bounds, durationMs); }
+                    catch (Exception ex) { logger.Error(ex, "Error showing screenshot flash window"); }
+                }));
             }
             catch (Exception e)
             {
@@ -122,9 +134,11 @@ namespace SharpMemories
             win.SourceInitialized += (s, e) =>
             {
                 var hwnd = new WindowInteropHelper(win).Handle;
-                long ex = GetWindowLongPtr(hwnd, GWL_EXSTYLE).ToInt64();
+                // GWL_EXSTYLE is a 32-bit value: GetWindowLong/SetWindowLong work in 32 and 64-bit
+                // processes (the *Ptr variants do not exist in 32-bit user32.dll).
+                int ex = GetWindowLong(hwnd, GWL_EXSTYLE);
                 ex |= WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_LAYERED;
-                SetWindowLongPtr(hwnd, GWL_EXSTYLE, new IntPtr(ex));
+                SetWindowLong(hwnd, GWL_EXSTYLE, ex);
                 // Position in raw pixels so it is correct regardless of DPI scaling.
                 SetWindowPos(hwnd, HWND_TOPMOST, bounds.X, bounds.Y, bounds.Width, bounds.Height,
                     SWP_NOACTIVATE | SWP_SHOWWINDOW);
@@ -143,19 +157,19 @@ namespace SharpMemories
         #region Win32
 
         private const int GWL_EXSTYLE = -20;
-        private const long WS_EX_TRANSPARENT = 0x00000020L;
-        private const long WS_EX_TOOLWINDOW = 0x00000080L;
-        private const long WS_EX_LAYERED = 0x00080000L;
-        private const long WS_EX_NOACTIVATE = 0x08000000L;
+        private const int WS_EX_TRANSPARENT = 0x00000020;
+        private const int WS_EX_TOOLWINDOW = 0x00000080;
+        private const int WS_EX_LAYERED = 0x00080000;
+        private const int WS_EX_NOACTIVATE = 0x08000000;
         private const uint SWP_NOACTIVATE = 0x0010;
         private const uint SWP_SHOWWINDOW = 0x0040;
         private static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
 
-        [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
-        private static extern IntPtr GetWindowLongPtr(IntPtr hWnd, int nIndex);
+        [DllImport("user32.dll", EntryPoint = "GetWindowLongW")]
+        private static extern int GetWindowLong(IntPtr hWnd, int nIndex);
 
-        [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")]
-        private static extern IntPtr SetWindowLongPtr(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
+        [DllImport("user32.dll", EntryPoint = "SetWindowLongW")]
+        private static extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
 
         [DllImport("user32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]

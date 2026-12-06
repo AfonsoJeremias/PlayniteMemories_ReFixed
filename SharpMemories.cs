@@ -25,6 +25,7 @@ namespace SharpMemories
 
         public SharpMemories(IPlayniteAPI api) : base(api)
         {
+            PathVariables.Api = api;
             logger.Info("SharpMemories plugin initialized");
             settings = new SharpMemoriesSettingsViewModel(this);
             screenshotCapture = new ScreenshotCaptureManager(settings);
@@ -96,6 +97,7 @@ namespace SharpMemories
                 catch { pid = 0; }
 
                 var title = args?.Game?.Name ?? "unknown";
+                PathVariables.CurrentGame = args?.Game;
 
                 // "Enabled" only controls the automatic (timed) screenshots and the folder monitor;
                 // the on-demand keyboard hotkey and gamepad shortcut work independently of it.
@@ -133,7 +135,13 @@ namespace SharpMemories
                         settings.Settings.HotkeyAlt,
                         settings.Settings.HotkeyShift,
                         settings.Settings.HotkeySuppressKey,
-                        () => screenshotCapture.CaptureOnDemand(pid, title)
+                        // Runs inside the low-level keyboard hook: return quickly (Windows drops slow hooks)
+                        // and never let an exception escape into Playnite.
+                        () => Task.Run(() =>
+                        {
+                            try { screenshotCapture.CaptureOnDemand(pid, title); }
+                            catch (Exception ex) { logger.Error(ex, "Error capturing screenshot from hotkey"); }
+                        })
                     );
                 }
 
@@ -144,7 +152,11 @@ namespace SharpMemories
                     gamepadInput.TriggerCallback = trigger =>
                     {
                         // Don't block the polling thread with the capture/save
-                        Task.Run(() => screenshotCapture.CaptureOnDemand(pid, title, trigger.PadId));
+                        Task.Run(() =>
+                        {
+                            try { screenshotCapture.CaptureOnDemand(pid, title, trigger.PadId); }
+                            catch (Exception ex) { logger.Error(ex, "Error capturing screenshot from gamepad"); }
+                        });
                     };
                     if (!gamepadAcquired)
                     {

@@ -21,6 +21,8 @@
             <TextBox x:Name="OutputFolderText" Width="300" Text="{Binding Settings.OutputFolder, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
             <Button Content="Browse..." Margin="6,0,0,0" Click="BrowseOutputFolder_Click" />
         </StackPanel>
+        <TextBlock Opacity="0.7" TextWrapping="Wrap" Margin="0,0,0,4"
+                   Text="Paths accept Windows variables (%USERPROFILE%, %APPDATA%, %OneDrive%...) and Playnite variables ({PlayniteDir}, {ExtensionDir}, {InstallDir}, {InstallDirName}, {Name}, {Platform}, {ImagePath}...). Game variables are resolved for the running game."/>
         <CheckBox Content="Monitor external screenshot folder (to copy Steam screenshots to the Playnite screenshots folder)" IsChecked="{Binding Settings.EnableMonitoring}" Margin="0,6,0,0"/>
         <StackPanel Orientation="Horizontal" VerticalAlignment="Center" IsEnabled="{Binding Settings.EnableMonitoring}">
             <TextBlock Text="Monitor folder:" VerticalAlignment="Center" Margin="0,6,6,6"/>

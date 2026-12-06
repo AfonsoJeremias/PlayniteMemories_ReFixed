@@ -40,4 +40,6 @@ Powered by SDL3 (`SDL3.dll` + `gamecontrollerdb.txt` are bundled), ideas ported 
 - The shortcut uses the same per-library filter as the keyboard hotkey (Steam is off by default).
 - The "automatic screenshots" switch now only controls the timed captures and the folder monitor; the hotkey and the gamepad shortcut work independently.
 
-Requirements: 64-bit Playnite on Windows 10/11 and the Microsoft Visual C++ runtime. Note that Windows Game Bar / Steam Input may also react to the same button.
+Requirements: Windows 10/11 and the Microsoft Visual C++ runtime (both 32-bit and 64-bit Playnite are supported: `SDL3.dll` for 64-bit, `x86\SDL3.dll` for 32-bit). Note that Windows Game Bar / Steam Input may also react to the same button.
+
+Paths (output folder, monitor folder, custom sound) accept Windows variables such as `%USERPROFILE%`, `%APPDATA%` and Playnite variables such as `{PlayniteDir}`, `{ExtensionDir}`, `{InstallDir}`, `{InstallDirName}`, `{Name}`, `{Platform}`, `{ImagePath}`.

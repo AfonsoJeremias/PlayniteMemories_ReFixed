@@ -20,7 +20,7 @@ namespace SharpMemories
 
         public void StartMonitoring(string gameTitle)
         {
-            var monitorFolder = settings?.Settings?.MonitorFolder;
+            var monitorFolder = PathVariables.Expand(settings?.Settings?.MonitorFolder);
             if (string.IsNullOrWhiteSpace(monitorFolder))
             {
                 logger.Debug("Monitor folder is not configured, skipping folder monitoring");
@@ -78,7 +78,7 @@ namespace SharpMemories
                     return;
                 }
 
-                var outFolder = settings?.Settings?.OutputFolder;
+                var outFolder = PathVariables.Expand(settings?.Settings?.OutputFolder);
                 if (string.IsNullOrWhiteSpace(outFolder))
                 {
                     outFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Playnite", "Plugins", "SharpMemories", "Screenshots");

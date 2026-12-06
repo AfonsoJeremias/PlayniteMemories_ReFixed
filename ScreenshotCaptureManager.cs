@@ -192,7 +192,7 @@ namespace SharpMemories
                     ScreenCapture.DrawCursor(bmp, ScreenCapture.GetCaptureOrigin(capturedWindow));
                 }
 
-                var outFolder = settings?.Settings?.OutputFolder;
+                var outFolder = PathVariables.Expand(settings?.Settings?.OutputFolder);
                 if (string.IsNullOrWhiteSpace(outFolder))
                 {
                     outFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Playnite", "Plugins", "SharpMemories", "Screenshots");
