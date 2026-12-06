@@ -81,6 +81,29 @@ namespace SharpMemories
             }
         }
 
+        private void BrowseFeedbackSound_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                var vm = DataContext as SharpMemoriesSettingsViewModel;
+                if (vm == null) return;
+
+                using (var dlg = new OpenFileDialog())
+                {
+                    dlg.Filter = "WAV audio (*.wav)|*.wav";
+                    dlg.Title = "Select screenshot sound";
+                    if (dlg.ShowDialog() == DialogResult.OK)
+                    {
+                        vm.Settings.FeedbackSoundPath = dlg.FileName;
+                    }
+                }
+            }
+            catch (Exception)
+            {
+                // ignore UI errors
+            }
+        }
+
         private void BrowseOutputFolder_Click(object sender, RoutedEventArgs e)
         {
             try

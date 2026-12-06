@@ -1,7 +1,8 @@
-﻿using Playnite.SDK;
+using Playnite.SDK;
 using Playnite.SDK.Events;
 using Playnite.SDK.Plugins;
 using System;
+using System.Threading.Tasks;
 using System.Windows.Controls;
 
 namespace SharpMemories
@@ -16,6 +17,9 @@ namespace SharpMemories
         private ScreenshotCaptureManager screenshotCapture;
         private FolderMonitorManager folderMonitor;
         private KeyboardHookManager keyboardHook;
+        private GamepadInputManager gamepadInput;
+        private FeedbackManager feedback;
+        private bool gamepadAcquired;
 
         public override Guid Id { get; } = Guid.Parse("f6e5e286-47b0-4fa9-bc5d-2c17587d215d");
 
@@ -26,6 +30,14 @@ namespace SharpMemories
             screenshotCapture = new ScreenshotCaptureManager(settings);
             folderMonitor = new FolderMonitorManager(settings);
             keyboardHook = new KeyboardHookManager();
+
+            gamepadInput = new GamepadInputManager
+            {
+                ComboProvider = brand => settings.Settings.GetGamepadCombos(brand)
+            };
+            settings.GamepadManager = gamepadInput;
+            feedback = new FeedbackManager(settings, gamepadInput);
+            screenshotCapture.Feedback = feedback;
             Properties = new GenericPluginProperties
             {
                 HasSettings = true
@@ -46,6 +58,18 @@ namespace SharpMemories
             return settings.Settings.IsHotkeyEnabledForLibrary(pluginId);
         }
 
+        private bool ShouldEnableGamepadForGame(Playnite.SDK.Models.Game game)
+        {
+            if (!settings?.Settings?.EnableGamepad ?? true)
+            {
+                return false;
+            }
+
+            // Same per-library switch as the keyboard hotkey (Steam is off by default
+            // because Steam has its own screenshot handling).
+            return settings.Settings.IsHotkeyEnabledForLibrary(game?.PluginId ?? Guid.Empty);
+        }
+
         public override void OnGameInstalled(OnGameInstalledEventArgs args)
         {
             // Add code to be executed when game is finished installing.
@@ -58,47 +82,49 @@ namespace SharpMemories
                 var gameName = args?.Game?.Name ?? "Unknown";
                 logger.Info($"OnGameStarted event received for game: {gameName}");
 
-                if (settings?.Settings == null || !settings.Settings.Enabled)
+                if (settings?.Settings == null)
                 {
-                    logger.Info("Plugin is disabled or settings are null, skipping screenshot capture");
+                    logger.Info("Settings are null, skipping");
                     return;
                 }
 
-                if (settings.Settings.OutputFolder != null)
+                var pid = 0;
+                try
                 {
-                    var pid = 0;
-                    try
-                    {
-                        pid = args?.StartedProcessId ?? 0;
-                    }
-                    catch { pid = 0; }
+                    pid = args?.StartedProcessId ?? 0;
+                }
+                catch { pid = 0; }
 
-                    var title = args?.Game?.Name ?? "unknown";
-                    logger.Info($"Starting capture loop for '{title}' (pid={pid})");
-                    screenshotCapture.StartCaptureForProcess(pid, title);
+                var title = args?.Game?.Name ?? "unknown";
+
+                // "Enabled" only controls the automatic (timed) screenshots and the folder monitor;
+                // the on-demand keyboard hotkey and gamepad shortcut work independently of it.
+                if (settings.Settings.Enabled)
+                {
+                    if (settings.Settings.OutputFolder != null)
+                    {
+                        logger.Info($"Starting capture loop for '{title}' (pid={pid})");
+                        screenshotCapture.StartCaptureForProcess(pid, title);
+                    }
+                    else
+                    {
+                        logger.Warn("Output folder is not configured, skipping screenshot capture");
+                    }
+
+                    // Start monitoring the monitor folder if enabled
+                    if (settings.Settings.EnableMonitoring && !string.IsNullOrWhiteSpace(settings.Settings.MonitorFolder))
+                    {
+                        folderMonitor.StartMonitoring(gameName);
+                    }
                 }
                 else
                 {
-                    logger.Warn("Output folder is not configured, skipping screenshot capture");
-                }
-
-                // Start monitoring the monitor folder if enabled
-                if (settings.Settings.EnableMonitoring && !string.IsNullOrWhiteSpace(settings.Settings.MonitorFolder))
-                {
-                    folderMonitor.StartMonitoring(gameName);
+                    logger.Info("Automatic screenshots are disabled; on-demand shortcuts remain available");
                 }
 
                 // Register keyboard hotkey if enabled for this game's library
                 if (ShouldEnableHotkeyForGame(args?.Game))
                 {
-                    var pid = 0;
-                    try
-                    {
-                        pid = args?.StartedProcessId ?? 0;
-                    }
-                    catch { pid = 0; }
-
-                    var title = args?.Game?.Name ?? "unknown";
                     logger.Info($"Registering hotkey for '{title}'");
 
                     keyboardHook.RegisterHotkey(
@@ -109,6 +135,22 @@ namespace SharpMemories
                         settings.Settings.HotkeySuppressKey,
                         () => screenshotCapture.CaptureOnDemand(pid, title)
                     );
+                }
+
+                // Start listening to controllers (Share / Create / Capture button or custom combos)
+                if (ShouldEnableGamepadForGame(args?.Game) && gamepadInput.IsAvailable)
+                {
+                    logger.Info($"Starting gamepad shortcut listener for '{title}'");
+                    gamepadInput.TriggerCallback = trigger =>
+                    {
+                        // Don't block the polling thread with the capture/save
+                        Task.Run(() => screenshotCapture.CaptureOnDemand(pid, title, trigger.PadId));
+                    };
+                    if (!gamepadAcquired)
+                    {
+                        gamepadInput.Acquire();
+                        gamepadAcquired = true;
+                    }
                 }
             }
             catch (Exception e)
@@ -154,6 +196,15 @@ namespace SharpMemories
             {
                 logger.Error(e, "Error unregistering hotkey in OnGameStopped");
             }
+
+            try
+            {
+                StopGamepadListener();
+            }
+            catch (Exception e)
+            {
+                logger.Error(e, "Error stopping gamepad listener in OnGameStopped");
+            }
         }
 
         public override void OnGameUninstalled(OnGameUninstalledEventArgs args)
@@ -174,11 +225,22 @@ namespace SharpMemories
             {
                 screenshotCapture.StopCapture();
                 keyboardHook?.Dispose();
+                gamepadInput?.Dispose();
                 logger.Info("Cleanup completed successfully");
             }
             catch (Exception e)
             {
                 logger.Error(e, "Error in OnApplicationStopped");
+            }
+        }
+
+        private void StopGamepadListener()
+        {
+            gamepadInput.TriggerCallback = null;
+            if (gamepadAcquired)
+            {
+                gamepadAcquired = false;
+                gamepadInput.Release();
             }
         }
 

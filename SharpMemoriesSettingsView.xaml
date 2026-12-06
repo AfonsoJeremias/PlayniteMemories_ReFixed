@@ -50,5 +50,69 @@
                 </DataTemplate>
             </ItemsControl.ItemTemplate>
         </ItemsControl>
+
+        <Separator Margin="0,12,0,12"/>
+
+        <!-- Gamepad Shortcut -->
+        <TextBlock Text="Gamepad Screenshot Shortcut" FontWeight="Bold" Margin="0,0,0,6"/>
+        <CheckBox Content="Enable gamepad screenshot shortcut (uses the same library filter as the hotkey above)" IsChecked="{Binding Settings.EnableGamepad}" Margin="0,0,0,6"/>
+
+        <StackPanel IsEnabled="{Binding Settings.EnableGamepad}">
+            <CheckBox Content="Use the controller's native screenshot button" IsChecked="{Binding Settings.GamepadUseDefaults}"/>
+            <TextBlock Text="{Binding GamepadDefaultsDescription}" Opacity="0.7" Margin="20,2,0,8" TextWrapping="Wrap"/>
+
+            <TextBlock Text="Custom button combinations (fires when released, e.g. hold L3 + R3):" Margin="0,4,0,4"/>
+            <ItemsControl ItemsSource="{Binding Settings.GamepadCombos}" Margin="20,0,0,0">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <StackPanel Orientation="Horizontal" Margin="0,2">
+                            <TextBlock Text="{Binding}" VerticalAlignment="Center" MinWidth="220" FontFamily="Consolas"/>
+                            <Button Content="Remove" Padding="8,2" Margin="8,0,0,0"
+                                    Command="{Binding DataContext.RemoveGamepadComboCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                    CommandParameter="{Binding}"/>
+                        </StackPanel>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
+            <StackPanel Orientation="Horizontal" Margin="20,6,0,0">
+                <Button Content="{Binding GamepadRecordButtonText}" Command="{Binding ToggleGamepadRecordingCommand}" Padding="10,4" MinWidth="170"/>
+                <TextBlock Text="{Binding GamepadStatus}" VerticalAlignment="Center" Margin="12,0,0,0" TextWrapping="Wrap"/>
+            </StackPanel>
+            <TextBlock Margin="20,6,0,0" Opacity="0.7" TextWrapping="Wrap"
+                       Text="Button names use SDL's layout: a, b, x, y, back, guide, start, leftstick, rightstick, leftshoulder, rightshoulder, dpup, dpdown, dpleft, dpright, misc1 (Xbox Share / Switch Capture), paddle1-4, touchpad. The Xbox / PS / Home button can be used as 'guide'. Analog triggers are not supported."/>
+        </StackPanel>
+
+        <Separator Margin="0,12,0,12"/>
+
+        <!-- Feedback -->
+        <TextBlock Text="Screenshot Feedback (hotkey and gamepad)" FontWeight="Bold" Margin="0,0,0,6"/>
+        <CheckBox Content="Play a sound" IsChecked="{Binding Settings.FeedbackSound}"/>
+        <StackPanel Orientation="Horizontal" Margin="20,4,0,4" IsEnabled="{Binding Settings.FeedbackSound}">
+            <TextBlock Text="Custom sound (.wav, empty = system sound):" VerticalAlignment="Center" Margin="0,0,6,0"/>
+            <TextBox x:Name="FeedbackSoundText" Width="260" Text="{Binding Settings.FeedbackSoundPath, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+            <Button Content="Browse..." Margin="6,0,0,0" Click="BrowseFeedbackSound_Click"/>
+        </StackPanel>
+        <CheckBox Content="Flash the screen (works on borderless/windowed games; not over exclusive fullscreen)" IsChecked="{Binding Settings.FeedbackFlash}" Margin="0,4,0,0"/>
+        <StackPanel Orientation="Horizontal" Margin="20,4,0,4" IsEnabled="{Binding Settings.FeedbackFlash}">
+            <TextBlock Text="Flash duration (ms):" VerticalAlignment="Center" Margin="0,0,6,0"/>
+            <TextBox Width="60" Text="{Binding Settings.FeedbackFlashMs}"/>
+        </StackPanel>
+        <CheckBox Content="Rumble the controller that took the screenshot" IsChecked="{Binding Settings.FeedbackRumble}" Margin="0,4,0,0"/>
+
+        <Separator Margin="0,12,0,12"/>
+
+        <!-- Image output -->
+        <TextBlock Text="Image Output" FontWeight="Bold" Margin="0,0,0,6"/>
+        <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+            <TextBlock Text="Format:" VerticalAlignment="Center" Margin="0,0,6,0"/>
+            <ComboBox Width="100" SelectedValuePath="Tag" SelectedValue="{Binding Settings.ImageFormat, Mode=TwoWay}">
+                <ComboBoxItem Content="PNG" Tag="png"/>
+                <ComboBoxItem Content="JPEG" Tag="jpg"/>
+            </ComboBox>
+            <TextBlock Text="JPEG quality (1-100):" VerticalAlignment="Center" Margin="16,0,6,0"/>
+            <TextBox Width="50" Text="{Binding Settings.JpegQuality}" IsEnabled="{Binding Settings.IsJpeg}"/>
+        </StackPanel>
+        <CheckBox Content="Include the mouse cursor in screenshots" IsChecked="{Binding Settings.CaptureCursor}" Margin="0,4,0,0"/>
     </StackPanel>
 </UserControl>

@@ -1,8 +1,9 @@
-﻿using Playnite.SDK;
+using Playnite.SDK;
 using Playnite.SDK.Data;
 using Playnite.SDK.Plugins;
 using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.Linq;
 using System.Windows.Input;
 
@@ -41,6 +42,23 @@ namespace SharpMemories
         // Per-library hotkey enable flags - dynamic dictionary keyed by library plugin ID
         private Dictionary<Guid, bool> hotkeyEnabledByLibrary = new Dictionary<Guid, bool>();
 
+        // Gamepad shortcut settings
+        private bool enableGamepad = true;
+        private bool gamepadUseDefaults = true;
+        private ObservableCollection<string> gamepadCombos = new ObservableCollection<string>();
+
+        // Feedback after on-demand captures (hotkey and gamepad)
+        private bool feedbackSound = true;
+        private string feedbackSoundPath = string.Empty;
+        private bool feedbackFlash = true;
+        private int feedbackFlashMs = 350;
+        private bool feedbackRumble = true;
+
+        // Image output
+        private string imageFormat = "png";
+        private int jpegQuality = 85;
+        private bool captureCursor = false;
+
         public bool Enabled { get => enabled; set => SetValue(ref enabled, value); }
         public int IntervalMinutes { get => intervalMinutes; set => SetValue(ref intervalMinutes, value); }
         public string OutputFolder { get => outputFolder; set => SetValue(ref outputFolder, value); }
@@ -54,6 +72,29 @@ namespace SharpMemories
         public bool HotkeyAlt { get => hotkeyAlt; set => SetValue(ref hotkeyAlt, value); }
         public bool HotkeyShift { get => hotkeyShift; set => SetValue(ref hotkeyShift, value); }
         public bool HotkeySuppressKey { get => hotkeySuppressKey; set => SetValue(ref hotkeySuppressKey, value); }
+
+        // Gamepad properties
+        public bool EnableGamepad { get => enableGamepad; set => SetValue(ref enableGamepad, value); }
+        /// <summary>Use the controller's native Share / Create / Capture button.</summary>
+        public bool GamepadUseDefaults { get => gamepadUseDefaults; set => SetValue(ref gamepadUseDefaults, value); }
+        /// <summary>Custom combinations, SDL button names joined by commas, e.g. "leftstick,rightstick".</summary>
+        public ObservableCollection<string> GamepadCombos { get => gamepadCombos; set => SetValue(ref gamepadCombos, value); }
+
+        // Feedback properties
+        public bool FeedbackSound { get => feedbackSound; set => SetValue(ref feedbackSound, value); }
+        public string FeedbackSoundPath { get => feedbackSoundPath; set => SetValue(ref feedbackSoundPath, value); }
+        public bool FeedbackFlash { get => feedbackFlash; set => SetValue(ref feedbackFlash, value); }
+        public int FeedbackFlashMs { get => feedbackFlashMs; set => SetValue(ref feedbackFlashMs, value); }
+        public bool FeedbackRumble { get => feedbackRumble; set => SetValue(ref feedbackRumble, value); }
+
+        // Image output properties
+        public string ImageFormat { get => imageFormat; set { SetValue(ref imageFormat, value); OnPropertyChanged(nameof(IsJpeg)); } }
+        public int JpegQuality { get => jpegQuality; set => SetValue(ref jpegQuality, value); }
+        public bool CaptureCursor { get => captureCursor; set => SetValue(ref captureCursor, value); }
+
+        [Playnite.SDK.Data.DontSerialize]
+        public bool IsJpeg => string.Equals(imageFormat, "jpg", StringComparison.OrdinalIgnoreCase)
+                           || string.Equals(imageFormat, "jpeg", StringComparison.OrdinalIgnoreCase);
 
         // Per-library hotkey enable property - exposed as dictionary
         public Dictionary<Guid, bool> HotkeyEnabledByLibrary
@@ -81,6 +122,24 @@ namespace SharpMemories
         {
             hotkeyEnabledByLibrary[libraryId] = enabled;
             OnPropertyChanged(nameof(HotkeyEnabledByLibrary));
+        }
+
+        // Combinations that should trigger a screenshot for a controller family
+        public List<int[]> GetGamepadCombos(GamepadBrand brand)
+        {
+            var result = new List<int[]>();
+            if (!enableGamepad) return result;
+
+            if (gamepadUseDefaults)
+                result.Add(GamepadButtons.DefaultShortcut(brand));
+
+            foreach (var text in gamepadCombos)
+            {
+                var combo = GamepadButtons.ParseCombo(text);
+                if (combo != null && !result.Any(r => r.OrderBy(x => x).SequenceEqual(combo.OrderBy(x => x))))
+                    result.Add(combo);
+            }
+            return result;
         }
 
         // Helper method to get a formatted display string for the current hotkey
@@ -140,6 +199,91 @@ namespace SharpMemories
 
         public string HotkeyDisplayString => Settings?.GetHotkeyDisplayString() ?? "None";
 
+        // ---- Gamepad shortcut UI support ----
+
+        /// <summary>Set by the plugin so the settings page can record controller combinations.</summary>
+        public GamepadInputManager GamepadManager { get; set; }
+
+        private bool isRecordingGamepad = false;
+        public bool IsRecordingGamepad
+        {
+            get => isRecordingGamepad;
+            set
+            {
+                isRecordingGamepad = value;
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(GamepadRecordButtonText));
+            }
+        }
+
+        public string GamepadRecordButtonText => IsRecordingGamepad ? "Cancel" : "Record new combination";
+
+        private string gamepadStatus = string.Empty;
+        public string GamepadStatus
+        {
+            get => gamepadStatus;
+            set { gamepadStatus = value; OnPropertyChanged(); }
+        }
+
+        public string GamepadDefaultsDescription =>
+            "Xbox: Share button  |  PlayStation: Create / Share button  |  Switch Pro: Capture button";
+
+        public RelayCommand ToggleGamepadRecordingCommand => new RelayCommand(() =>
+        {
+            if (IsRecordingGamepad)
+            {
+                StopGamepadRecording();
+                GamepadStatus = string.Empty;
+                return;
+            }
+
+            if (GamepadManager == null || !GamepadManager.IsAvailable)
+            {
+                GamepadStatus = "Gamepad support is unavailable (SDL3.dll missing, or Playnite is not a 64-bit process). See the Playnite log.";
+                return;
+            }
+
+            IsRecordingGamepad = true;
+            GamepadStatus = "Press the button(s) on your controller, then release them...";
+            GamepadManager.Acquire();
+            GamepadManager.StartRecording(
+                buttons => RunOnUi(() =>
+                {
+                    var combo = GamepadButtons.ComboToString(buttons);
+                    if (Settings.GamepadCombos.Contains(combo))
+                        GamepadStatus = $"'{GamepadButtons.ComboToDisplay(buttons)}' is already in the list.";
+                    else
+                    {
+                        Settings.GamepadCombos.Add(combo);
+                        GamepadStatus = $"Added: {GamepadButtons.ComboToDisplay(buttons)}";
+                    }
+                    StopGamepadRecording();
+                }),
+                buttons => RunOnUi(() =>
+                    GamepadStatus = $"Detected: {GamepadButtons.ComboToDisplay(buttons)} (release to confirm)")
+            );
+        });
+
+        public RelayCommand<string> RemoveGamepadComboCommand => new RelayCommand<string>(combo =>
+        {
+            if (combo != null) Settings.GamepadCombos.Remove(combo);
+        });
+
+        private void StopGamepadRecording()
+        {
+            if (!IsRecordingGamepad) return;
+            GamepadManager?.StopRecording();
+            GamepadManager?.Release();
+            IsRecordingGamepad = false;
+        }
+
+        private static void RunOnUi(Action action)
+        {
+            var dispatcher = System.Windows.Application.Current?.Dispatcher;
+            if (dispatcher == null || dispatcher.CheckAccess()) action();
+            else dispatcher.BeginInvoke(action);
+        }
+
         public SharpMemoriesSettingsViewModel(SharpMemories plugin)
         {
             // Injecting your plugin instance is required for Save/Load method because Playnite saves data to a location based on what plugin requested the operation.
@@ -193,12 +337,15 @@ namespace SharpMemories
         {
             // Code executed when user decides to cancel any changes made since BeginEdit was called.
             // This method should revert any changes made to Option1 and Option2.
+            StopGamepadRecording();
             Settings = editingClone;
         }
 
         public void EndEdit()
         {
             // Code executed when user decides to confirm changes made since BeginEdit was called.
+            StopGamepadRecording();
+
             // Save the library plugin settings back to the dictionary
             if (LibraryPlugins != null)
             {
@@ -217,7 +364,15 @@ namespace SharpMemories
             // Executed before EndEdit is called and EndEdit is not called if false is returned.
             // List of errors is presented to user if verification fails.
             errors = new List<string>();
-            return true;
+
+            if (Settings.JpegQuality < 1 || Settings.JpegQuality > 100)
+                errors.Add("JPEG quality must be between 1 and 100.");
+            if (Settings.FeedbackFlashMs < 100 || Settings.FeedbackFlashMs > 2000)
+                errors.Add("Flash duration must be between 100 and 2000 ms.");
+            if (!string.IsNullOrWhiteSpace(Settings.FeedbackSoundPath) && !System.IO.File.Exists(Settings.FeedbackSoundPath))
+                errors.Add("The custom screenshot sound file does not exist.");
+
+            return errors.Count == 0;
         }
 
         // Update hotkey settings and refresh the display

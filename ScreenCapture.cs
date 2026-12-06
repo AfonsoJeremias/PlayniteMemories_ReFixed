@@ -49,6 +49,89 @@ namespace SharpMemories
             public int Bottom;
         }
 
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct POINT { public int X; public int Y; }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct CURSORINFO
+        {
+            public int cbSize;
+            public int flags;
+            public IntPtr hCursor;
+            public POINT ptScreenPos;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct ICONINFO
+        {
+            [MarshalAs(UnmanagedType.Bool)] public bool fIcon;
+            public int xHotspot;
+            public int yHotspot;
+            public IntPtr hbmMask;
+            public IntPtr hbmColor;
+        }
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool GetCursorInfo(ref CURSORINFO pci);
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool GetIconInfo(IntPtr hIcon, out ICONINFO piconinfo);
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool DrawIconEx(IntPtr hdc, int xLeft, int yTop, IntPtr hIcon, int cxWidth, int cyHeight, int istepIfAniCur, IntPtr hbrFlickerFreeDraw, int diFlags);
+
+        private const int CURSOR_SHOWING = 0x00000001;
+        private const int DI_NORMAL = 0x0003;
+
+        /// <summary>
+        /// Top-left screen position of the area a capture covers (window origin, or primary screen origin).
+        /// </summary>
+        public static Point GetCaptureOrigin(IntPtr hWnd)
+        {
+            if (hWnd != IntPtr.Zero && hWnd != GetDesktopWindow() && GetWindowRect(hWnd, out RECT r))
+                return new Point(r.Left, r.Top);
+            var b = System.Windows.Forms.Screen.PrimaryScreen.Bounds;
+            return new Point(b.X, b.Y);
+        }
+
+        /// <summary>
+        /// Draws the current mouse cursor onto a captured bitmap (screen capture APIs omit it).
+        /// </summary>
+        public static void DrawCursor(Bitmap bmp, Point origin)
+        {
+            try
+            {
+                var ci = new CURSORINFO { cbSize = Marshal.SizeOf(typeof(CURSORINFO)) };
+                if (!GetCursorInfo(ref ci) || (ci.flags & CURSOR_SHOWING) == 0 || ci.hCursor == IntPtr.Zero) return;
+
+                if (!GetIconInfo(ci.hCursor, out ICONINFO ii)) return;
+                try
+                {
+                    int x = ci.ptScreenPos.X - origin.X - ii.xHotspot;
+                    int y = ci.ptScreenPos.Y - origin.Y - ii.yHotspot;
+                    using (var g = Graphics.FromImage(bmp))
+                    {
+                        IntPtr hdc = g.GetHdc();
+                        try { DrawIconEx(hdc, x, y, ci.hCursor, 0, 0, 0, IntPtr.Zero, DI_NORMAL); }
+                        finally { g.ReleaseHdc(hdc); }
+                    }
+                }
+                finally
+                {
+                    if (ii.hbmMask != IntPtr.Zero) DeleteObject(ii.hbmMask);
+                    if (ii.hbmColor != IntPtr.Zero) DeleteObject(ii.hbmColor);
+                }
+            }
+            catch
+            {
+                // cursor overlay is best-effort
+            }
+        }
+
         private const int SRCCOPY = 0x00CC0020;
         private const uint PW_RENDERFULLCONTENT = 0x00000002;
         private const uint PW_CLIENTONLY = 0x00000001;

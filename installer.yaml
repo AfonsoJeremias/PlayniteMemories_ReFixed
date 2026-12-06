@@ -1,5 +1,17 @@
 AddonId: "GameMemories"
 Packages:
+  - Version: 1.1.0
+    RequiredApiVersion: 6.13.0
+    ReleaseDate: 2026-12-06
+    PackageUrl: https://github.com/AfonsoJeremias/PlayniteMemories_ReFixed/releases/download/v1.1.0/PlayniteMemories_ReFixed_1.1.0.pext
+    Changelog:
+      - "Fork of ERROR0cai/PlayniteMemories_Fixed, which is itself a fork of John Wuller's PlayniteMemories (2br-2b)"
+      - "New: gamepad screenshot shortcut using the controller's native button (Xbox Share, PlayStation Create/Share, Switch Capture), powered by SDL3"
+      - "New: custom button combinations recorded from the controller in the settings (e.g. L3 + R3, Guide/Home), all connected controllers supported"
+      - "New: feedback after on-demand screenshots - sound (system or custom .wav), screen flash and controller rumble"
+      - "New: PNG or JPEG output with quality setting, optional mouse cursor in screenshots (ideas from Gamepad-Screenshot)"
+      - "New: GitHub Actions workflow that builds and packages the .pext"
+      - "Changed: disabling automatic screenshots no longer disables the keyboard hotkey and the gamepad shortcut"
   - Version: 1.0.1
     RequiredApiVersion: 6.13.0
     ReleaseDate: 2025-11-22

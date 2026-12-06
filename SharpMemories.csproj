@@ -51,9 +51,13 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="FileHelpers.cs" />
+    <Compile Include="FeedbackManager.cs" />
     <Compile Include="FolderMonitorManager.cs" />
+    <Compile Include="GamepadButtons.cs" />
+    <Compile Include="GamepadInputManager.cs" />
     <Compile Include="KeyboardHookManager.cs" />
     <Compile Include="ScreenCapture.cs" />
+    <Compile Include="Sdl3.cs" />
     <Compile Include="ScreenshotCaptureManager.cs" />
     <Compile Include="SharpMemories.cs" />
     <Compile Include="SharpMemoriesSettings.cs" />
@@ -68,6 +72,13 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
     <None Include="packages.config" />
+    <!-- Native SDL3 (x64) + community controller database, loaded at runtime by Sdl3.cs -->
+    <None Include="SDL3.dll">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Include="gamecontrollerdb.txt">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
   </ItemGroup>
   <ItemGroup>
     <None Include="Localization\*.xaml">

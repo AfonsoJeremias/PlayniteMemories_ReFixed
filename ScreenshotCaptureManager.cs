@@ -2,7 +2,9 @@ using Playnite.SDK;
 using System;
 using System.Diagnostics;
 using System.Drawing;
+using System.Drawing.Imaging;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -18,6 +20,9 @@ namespace SharpMemories
         private int currentGameProcessId = 0;
         private string currentGameTitle = null;
         private readonly object captureLock = new object();
+
+        /// <summary>Optional confirmation (sound / flash / rumble) after on-demand captures.</summary>
+        public FeedbackManager Feedback { get; set; }
 
         public ScreenshotCaptureManager(SharpMemoriesSettingsViewModel settings)
         {
@@ -72,18 +77,19 @@ namespace SharpMemories
             }
         }
 
-        public void CaptureOnDemand(int processId, string gameTitle)
+        public void CaptureOnDemand(int processId, string gameTitle, uint? padId = null)
         {
             logger.Info($"On-demand screenshot capture triggered for '{gameTitle}'");
-            CaptureOnce(processId, gameTitle);
+            var saved = CaptureOnce(processId, gameTitle);
+            if (saved == null) return;
 
-            // Play a sound
-            try {
-                System.Media.SystemSounds.Asterisk.Play();
+            try
+            {
+                Feedback?.Notify(padId, processId);
             }
-            catch (Exception e) 
-            { 
-                logger.Error(e, "Error playing sound on screenshot capture");
+            catch (Exception e)
+            {
+                logger.Error(e, "Error giving screenshot feedback");
             }
         }
 
@@ -123,12 +129,13 @@ namespace SharpMemories
             }
         }
 
-        private void CaptureOnce(int processId, string gameTitle)
+        private string CaptureOnce(int processId, string gameTitle)
         {
             try
             {
                 logger.Debug($"Starting screenshot capture for '{gameTitle}' (PID: {processId})");
                 Bitmap bmp = null;
+                IntPtr capturedWindow = IntPtr.Zero;
 
                 if (processId > 0)
                 {
@@ -144,6 +151,7 @@ namespace SharpMemories
                                 bmp = ScreenCapture.CaptureWindow(h);
                                 if (bmp != null)
                                 {
+                                    capturedWindow = h;
                                     logger.Debug("Window capture successful");
                                 }
                                 else
@@ -176,7 +184,12 @@ namespace SharpMemories
                 if (bmp == null)
                 {
                     logger.Warn("Capture returned null bitmap");
-                    return;
+                    return null;
+                }
+
+                if (settings?.Settings?.CaptureCursor == true)
+                {
+                    ScreenCapture.DrawCursor(bmp, ScreenCapture.GetCaptureOrigin(capturedWindow));
                 }
 
                 var outFolder = settings?.Settings?.OutputFolder;
@@ -192,15 +205,45 @@ namespace SharpMemories
 
                 try { Directory.CreateDirectory(outFolder); } catch (Exception ex) { logger.Error(ex, "Failed to create output folder"); }
 
-                var filename = Path.Combine(outFolder, $"{safeTitle}_{DateTime.Now:yyyyMMdd_HHmmss}.png");
-                bmp.Save(filename, System.Drawing.Imaging.ImageFormat.Png);
+                var filename = SaveBitmap(bmp, outFolder, safeTitle);
                 bmp.Dispose();
                 logger.Info($"Saved screenshot: {filename}");
+                return filename;
             }
             catch (Exception e)
             {
                 logger.Error(e, "Error taking screenshot");
+                return null;
             }
+        }
+
+        /// <summary>
+        /// Saves as PNG (lossless, default) or JPEG with the configured quality.
+        /// </summary>
+        private string SaveBitmap(Bitmap bmp, string folder, string safeTitle)
+        {
+            var format = (settings?.Settings?.ImageFormat ?? "png").Trim().ToLowerInvariant();
+            bool jpeg = format == "jpg" || format == "jpeg";
+            var path = Path.Combine(folder, $"{safeTitle}_{DateTime.Now:yyyyMMdd_HHmmss}{(jpeg ? ".jpg" : ".png")}");
+
+            if (jpeg)
+            {
+                var codec = ImageCodecInfo.GetImageEncoders().FirstOrDefault(c => c.FormatID == ImageFormat.Jpeg.Guid);
+                if (codec != null)
+                {
+                    int quality = Math.Max(1, Math.Min(100, settings?.Settings?.JpegQuality ?? 85));
+                    using (var parameters = new EncoderParameters(1))
+                    {
+                        parameters.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, (long)quality);
+                        bmp.Save(path, codec, parameters);
+                    }
+                    return path;
+                }
+            }
+
+            path = Path.ChangeExtension(path, ".png");
+            bmp.Save(path, ImageFormat.Png);
+            return path;
         }
     }
 }

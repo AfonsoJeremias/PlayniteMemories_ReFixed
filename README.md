@@ -25,3 +25,19 @@
 
 ---
 虽然[SharpMemories](https://github.com/2br-2b/PlayniteMemories)原版貌似也有调用API刷新，但是我测试下了没效果，好像是[ScreenshotsVisualizer](https://github.com/Lacro59/playnite-screenshotsvisualizer-plugin)不支持（大概）。由于[ScreenshotsVisualizer](https://github.com/Lacro59/playnite-screenshotsvisualizer-plugin)插件默认关闭游戏后自动刷新，并不是截图后立刻刷新，所以我在[ScreenshotsVisualizer](https://github.com/Lacro59/playnite-screenshotsvisualizer-plugin)原版基础上加入了API变成[screenshotsvisualizer_Fixed](https://github.com/ERROR0cai/screenshotsvisualizer_Fixed)，顺便对[SharpMemories](https://github.com/2br-2b/PlayniteMemories)修改了API调用变成[PlayniteMemories_Fixed](https://github.com/ERROR0cai/PlayniteMemories_Fixed)（本插件）
+
+
+---
+## Gamepad screenshot shortcut / 手柄截图快捷键 (new)
+
+Take on-demand screenshots with your controller while a game is running (handy for Playnite on a TV).
+Powered by SDL3 (`SDL3.dll` + `gamecontrollerdb.txt` are bundled), ideas ported from [Gamepad-Screenshot](https://github.com/AfonsoJeremias/Gamepad-Screenshot).
+
+- **Native buttons by default**: Xbox Share, PlayStation Create/Share, Nintendo Switch Capture.
+- **Custom mapping**: *Settings → Gamepad Screenshot Shortcut → Record new combination*, then press (and release) any button or combination on the controller (e.g. L3 + R3, or the Guide/Home button). Up to 4 buttons per combo, any number of combos, all connected controllers are listened to. The shortcut fires when the buttons are released.
+- **Feedback**: sound (system sound or your own `.wav`), a short screen flash (borderless/windowed games) and controller rumble, each switchable. Also applies to the keyboard hotkey.
+- **Image output** (from Gamepad-Screenshot): PNG or JPEG with quality, optional mouse cursor.
+- The shortcut uses the same per-library filter as the keyboard hotkey (Steam is off by default).
+- The "automatic screenshots" switch now only controls the timed captures and the folder monitor; the hotkey and the gamepad shortcut work independently.
+
+Requirements: 64-bit Playnite on Windows 10/11 and the Microsoft Visual C++ runtime. Note that Windows Game Bar / Steam Input may also react to the same button.

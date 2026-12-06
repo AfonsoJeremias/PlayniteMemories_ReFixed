@@ -108,6 +108,15 @@ Note: Adjust path if using Professional or Enterprise edition:
 - **OnGameStopped**: Terminates capture loop, stops folder monitoring, and unregisters hotkey when game closes
 - **OnApplicationStopped**: Cleanup when Playnite exits (disposes keyboard hook)
 
+### Gamepad Shortcut & Feedback
+
+- **Sdl3.cs** - P/Invoke wrapper over `SDL3.dll` (loaded from the plugin folder; requires a 64-bit Playnite)
+- **GamepadButtons.cs** - SDL button names/aliases, per-brand friendly names and per-brand default screenshot button (Xbox/Switch: `misc1`, PlayStation: `back`)
+- **GamepadInputManager.cs** - ref-counted polling thread; combos fire on release; supports recording for the settings UI and rumble
+- **FeedbackManager.cs** - sound, click-through WPF flash overlay and rumble after on-demand captures
+- Settings: `EnableGamepad`, `GamepadUseDefaults`, `GamepadCombos`, `Feedback*`, `ImageFormat`, `JpegQuality`, `CaptureCursor`
+- `Enabled` now gates only timed capture + folder monitor, not the hotkey/gamepad shortcut
+
 ### Triple Screenshot System
 
 The plugin supports three concurrent screenshot mechanisms:

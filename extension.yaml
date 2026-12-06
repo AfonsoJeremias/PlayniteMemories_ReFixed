@@ -1,7 +1,16 @@
 ﻿Id: GameMemories
-Name: Playnite Memories
-Author: John Wuller
-Version: 1.0.1
+Name: Playnite Memories ReFixed
+Author: Afonso Jeremias (fork of ERROR0cai's PlayniteMemories_Fixed, itself a fork of John Wuller's PlayniteMemories)
+Version: 1.1.0
 Module: SharpMemories.dll
 Type: GenericPlugin
 Icon: icon.png
+Links:
+  - Name: Repository (this fork)
+    Url: https://github.com/AfonsoJeremias/PlayniteMemories_ReFixed
+  - Name: Previous fork - PlayniteMemories_Fixed (ERROR0cai)
+    Url: https://github.com/ERROR0cai/PlayniteMemories_Fixed
+  - Name: Original - PlayniteMemories (John Wuller / 2br-2b)
+    Url: https://github.com/2br-2b/PlayniteMemories
+  - Name: Gamepad-Screenshot (ideas ported from)
+    Url: https://github.com/AfonsoJeremias/Gamepad-Screenshot
