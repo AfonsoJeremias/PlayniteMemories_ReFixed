@@ -63,7 +63,8 @@
             <CheckBox Content="Use the controller's native screenshot button" IsChecked="{Binding Settings.GamepadUseDefaults}"/>
             <TextBlock Text="{Binding GamepadDefaultsDescription}" Opacity="0.7" Margin="20,2,0,8" TextWrapping="Wrap"/>
 
-            <TextBlock Text="Custom button combinations (fires when released, e.g. hold L3 + R3):" Margin="0,4,0,4"/>
+            <CheckBox Content="Trigger as soon as the button is pressed (fastest). Untick to trigger when released." IsChecked="{Binding Settings.GamepadTriggerOnPress}" Margin="0,0,0,8"/>
+            <TextBlock Text="Custom button combinations (e.g. hold L3 + R3):" Margin="0,4,0,4"/>
             <ItemsControl ItemsSource="{Binding Settings.GamepadCombos}" Margin="20,0,0,0">
                 <ItemsControl.ItemTemplate>
                     <DataTemplate>

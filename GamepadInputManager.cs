@@ -43,7 +43,6 @@ namespace SharpMemories
         private Thread thread;
         private volatile bool running;
         private int refCount;
-        private DateTime lastTrigger = DateTime.MinValue;
 
         // Recording state (settings UI)
         private Action<int[]> recordComplete;
@@ -53,7 +52,10 @@ namespace SharpMemories
         /// <summary>Returns the combinations that should fire for a controller family.</summary>
         public Func<GamepadBrand, IEnumerable<int[]>> ComboProvider { get; set; }
 
-        /// <summary>Invoked on the polling thread; keep it short or hand work off to a task.</summary>
+        /// <summary>true = fire when the buttons go down (fastest); false = fire when released.</summary>
+        public Func<bool> TriggerOnPress { get; set; }
+
+        /// <summary>Invoked on the polling thread; must return quickly (it only enqueues a capture).</summary>
         public Action<GamepadTrigger> TriggerCallback { get; set; }
 
         public bool IsAvailable => Sdl3.EnsureLoaded();
@@ -173,7 +175,7 @@ namespace SharpMemories
                         catch (Exception e) { logger.Error(e, "Error updating gamepad state"); }
                     }
 
-                    Thread.Sleep(16);
+                    Thread.Sleep(4);
                 }
             }
             catch (Exception e)
@@ -341,7 +343,8 @@ namespace SharpMemories
                 return;
             }
 
-            var released = new List<int[]>();
+            bool onPress = TriggerOnPress?.Invoke() ?? true;
+            var fire = new List<int[]>();
             var activeBefore = new List<int[]>();
 
             foreach (var combo in combos)
@@ -356,23 +359,21 @@ namespace SharpMemories
                 {
                     pad.ActiveCombos.Add(key);
                     activeBefore.Add(combo);
+                    if (onPress) fire.Add(combo);
                 }
                 else if (!allDown && wasActive)
                 {
                     pad.ActiveCombos.Remove(key);
-                    released.Add(combo);
+                    if (!onPress) fire.Add(combo);
                 }
             }
 
-            foreach (var combo in released)
+            foreach (var combo in fire)
             {
                 // Pressing e.g. Guide+Share must not also fire a plain "Share" shortcut.
                 bool coveredByLargerCombo = activeBefore.Any(other =>
                     other.Length > combo.Length && combo.All(b => other.Contains(b)));
                 if (coveredByLargerCombo) continue;
-
-                if ((DateTime.UtcNow - lastTrigger).TotalMilliseconds < 400) continue;
-                lastTrigger = DateTime.UtcNow;
 
                 var trigger = new GamepadTrigger
                 {
@@ -380,7 +381,7 @@ namespace SharpMemories
                     PadName = pad.Name,
                     Combo = GamepadButtons.ComboToDisplay(combo, pad.Brand)
                 };
-                logger.Info($"Gamepad shortcut '{trigger.Combo}' triggered on {pad.Name}");
+                logger.Debug($"Gamepad shortcut '{trigger.Combo}' triggered on {pad.Name}");
                 try { TriggerCallback?.Invoke(trigger); }
                 catch (Exception e) { logger.Error(e, "Error in gamepad trigger callback"); }
             }

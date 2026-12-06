@@ -43,3 +43,5 @@ Powered by SDL3 (`SDL3.dll` + `gamecontrollerdb.txt` are bundled), ideas ported 
 Requirements: Windows 10/11 and the Microsoft Visual C++ runtime (both 32-bit and 64-bit Playnite are supported: `SDL3.dll` for 64-bit, `x86\SDL3.dll` for 32-bit). Note that Windows Game Bar / Steam Input may also react to the same button.
 
 Paths (output folder, monitor folder, custom sound) accept Windows variables such as `%USERPROFILE%`, `%APPDATA%` and Playnite variables such as `{PlayniteDir}`, `{ExtensionDir}`, `{InstallDir}`, `{InstallDirName}`, `{Name}`, `{Platform}`, `{ImagePath}`.
+
+Capture pipeline (v1.1): hotkey and gamepad only queue a request; one worker grabs the screen with a single BitBlt (like ShareX), gives feedback at once and encodes/saves in parallel, so rapid presses are never dropped. File names have millisecond resolution (`Game_yyyyMMdd_HHmmss_fff.png`) and never overwrite each other. The gamepad shortcut triggers on press by default (setting available).

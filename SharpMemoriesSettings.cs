@@ -45,6 +45,7 @@ namespace SharpMemories
         // Gamepad shortcut settings
         private bool enableGamepad = true;
         private bool gamepadUseDefaults = true;
+        private bool gamepadTriggerOnPress = true;
         private ObservableCollection<string> gamepadCombos = new ObservableCollection<string>();
 
         // Feedback after on-demand captures (hotkey and gamepad)
@@ -75,6 +76,8 @@ namespace SharpMemories
 
         // Gamepad properties
         public bool EnableGamepad { get => enableGamepad; set => SetValue(ref enableGamepad, value); }
+        /// <summary>Fire as soon as the button goes down (fastest) instead of when it is released.</summary>
+        public bool GamepadTriggerOnPress { get => gamepadTriggerOnPress; set => SetValue(ref gamepadTriggerOnPress, value); }
         /// <summary>Use the controller's native Share / Create / Capture button.</summary>
         public bool GamepadUseDefaults { get => gamepadUseDefaults; set => SetValue(ref gamepadUseDefaults, value); }
         /// <summary>Custom combinations, SDL button names joined by commas, e.g. "leftstick,rightstick".</summary>

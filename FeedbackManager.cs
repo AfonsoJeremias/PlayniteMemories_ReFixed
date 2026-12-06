@@ -15,7 +15,7 @@ namespace SharpMemories
     /// Confirms a successful on-demand screenshot: sound, a brief screen flash and
     /// controller rumble. Each part can be toggled in the settings.
     /// </summary>
-    public class FeedbackManager
+    public class FeedbackManager : IDisposable
     {
         private static readonly ILogger logger = LogManager.GetLogger();
 
@@ -47,14 +47,23 @@ namespace SharpMemories
             }
         }
 
-        private static void PlaySound(string customPath)
+        private System.Media.SoundPlayer cachedPlayer;
+        private string cachedPlayerPath;
+
+        private void PlaySound(string customPath)
         {
             try
             {
                 if (!string.IsNullOrWhiteSpace(customPath) && File.Exists(customPath))
                 {
-                    // SoundPlayer supports .wav only
-                    new System.Media.SoundPlayer(customPath).Play();
+                    // SoundPlayer supports .wav only; loaded once so repeated shots have no disk/decoder delay
+                    if (cachedPlayer == null || cachedPlayerPath != customPath)
+                    {
+                        cachedPlayer = new System.Media.SoundPlayer(customPath);
+                        cachedPlayer.Load();
+                        cachedPlayerPath = customPath;
+                    }
+                    cachedPlayer.Play();
                 }
                 else
                 {
@@ -103,10 +112,14 @@ namespace SharpMemories
                 }
             }
             catch { }
-            return System.Windows.Forms.Screen.PrimaryScreen.Bounds;
+            return ScreenCapture.GetForegroundMonitorBounds();
         }
 
-        private static void ShowFlashWindow(System.Drawing.Rectangle bounds, int durationMs)
+        // One reusable overlay: creating a WPF window per shot is slow and stalls the UI on rapid presses.
+        private Window flashWindow;
+        private int flashVersion;
+
+        private void CreateFlashWindow()
         {
             var border = new Border
             {
@@ -126,32 +139,68 @@ namespace SharpMemories
                 Topmost = true,
                 ResizeMode = ResizeMode.NoResize,
                 Focusable = false,
+                Opacity = 0,
                 Width = 10,
                 Height = 10,
                 Content = border
             };
 
-            win.SourceInitialized += (s, e) =>
-            {
-                var hwnd = new WindowInteropHelper(win).Handle;
-                // GWL_EXSTYLE is a 32-bit value: GetWindowLong/SetWindowLong work in 32 and 64-bit
-                // processes (the *Ptr variants do not exist in 32-bit user32.dll).
-                int ex = GetWindowLong(hwnd, GWL_EXSTYLE);
-                ex |= WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_LAYERED;
-                SetWindowLong(hwnd, GWL_EXSTYLE, ex);
-                // Position in raw pixels so it is correct regardless of DPI scaling.
-                SetWindowPos(hwnd, HWND_TOPMOST, bounds.X, bounds.Y, bounds.Width, bounds.Height,
-                    SWP_NOACTIVATE | SWP_SHOWWINDOW);
-            };
+            var hwnd = new WindowInteropHelper(win).EnsureHandle();
 
-            win.Show();
+            // GWL_EXSTYLE is a 32-bit value: GetWindowLong/SetWindowLong work in 32 and 64-bit
+            // processes (the *Ptr variants do not exist in 32-bit user32.dll).
+            int ex = GetWindowLong(hwnd, GWL_EXSTYLE);
+            ex |= WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_LAYERED;
+            SetWindowLong(hwnd, GWL_EXSTYLE, ex);
 
+            // Keep the flash out of screenshots (Windows 10 2004+), so the next rapid shot is clean.
+            try { SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE); } catch { }
+
+            flashWindow = win;
+        }
+
+        private void ShowFlashWindow(System.Drawing.Rectangle bounds, int durationMs)
+        {
+            if (flashWindow == null) CreateFlashWindow();
+            var win = flashWindow;
+            var hwnd = new WindowInteropHelper(win).Handle;
+
+            if (!win.IsVisible) win.Show();
+            // Position in raw pixels so it is correct regardless of DPI scaling.
+            SetWindowPos(hwnd, HWND_TOPMOST, bounds.X, bounds.Y, bounds.Width, bounds.Height,
+                SWP_NOACTIVATE | SWP_SHOWWINDOW);
+
+            int version = ++flashVersion;
+            win.Opacity = 1;
             var anim = new DoubleAnimation(1.0, 0.0, TimeSpan.FromMilliseconds(durationMs))
             {
                 EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }
             };
-            anim.Completed += (s, e) => { try { win.Close(); } catch { } };
+            anim.Completed += (s, e) =>
+            {
+                // A newer flash may have restarted the animation
+                if (version == flashVersion)
+                {
+                    try { win.Hide(); } catch { }
+                }
+            };
             win.BeginAnimation(UIElement.OpacityProperty, anim);
+        }
+
+        public void Dispose()
+        {
+            try
+            {
+                var dispatcher = Application.Current?.Dispatcher;
+                var win = flashWindow;
+                flashWindow = null;
+                if (win != null && dispatcher != null)
+                {
+                    dispatcher.BeginInvoke(new Action(() => { try { win.Close(); } catch { } }));
+                }
+                cachedPlayer?.Dispose();
+            }
+            catch { }
         }
 
         #region Win32
@@ -161,6 +210,7 @@ namespace SharpMemories
         private const int WS_EX_TOOLWINDOW = 0x00000080;
         private const int WS_EX_LAYERED = 0x00080000;
         private const int WS_EX_NOACTIVATE = 0x08000000;
+        private const uint WDA_EXCLUDEFROMCAPTURE = 0x00000011;
         private const uint SWP_NOACTIVATE = 0x0010;
         private const uint SWP_SHOWWINDOW = 0x0040;
         private static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
@@ -170,6 +220,10 @@ namespace SharpMemories
 
         [DllImport("user32.dll", EntryPoint = "SetWindowLongW")]
         private static extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool SetWindowDisplayAffinity(IntPtr hWnd, uint dwAffinity);
 
         [DllImport("user32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]

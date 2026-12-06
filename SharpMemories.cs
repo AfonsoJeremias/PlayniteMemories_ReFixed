@@ -34,7 +34,8 @@ namespace SharpMemories
 
             gamepadInput = new GamepadInputManager
             {
-                ComboProvider = brand => settings.Settings.GetGamepadCombos(brand)
+                ComboProvider = brand => settings.Settings.GetGamepadCombos(brand),
+                TriggerOnPress = () => settings.Settings.GamepadTriggerOnPress
             };
             settings.GamepadManager = gamepadInput;
             feedback = new FeedbackManager(settings, gamepadInput);
@@ -135,13 +136,8 @@ namespace SharpMemories
                         settings.Settings.HotkeyAlt,
                         settings.Settings.HotkeyShift,
                         settings.Settings.HotkeySuppressKey,
-                        // Runs inside the low-level keyboard hook: return quickly (Windows drops slow hooks)
-                        // and never let an exception escape into Playnite.
-                        () => Task.Run(() =>
-                        {
-                            try { screenshotCapture.CaptureOnDemand(pid, title); }
-                            catch (Exception ex) { logger.Error(ex, "Error capturing screenshot from hotkey"); }
-                        })
+                        // Only enqueues the request: returns instantly, never blocks the keyboard hook
+                        () => screenshotCapture.CaptureOnDemand(pid, title)
                     );
                 }
 
@@ -151,12 +147,7 @@ namespace SharpMemories
                     logger.Info($"Starting gamepad shortcut listener for '{title}'");
                     gamepadInput.TriggerCallback = trigger =>
                     {
-                        // Don't block the polling thread with the capture/save
-                        Task.Run(() =>
-                        {
-                            try { screenshotCapture.CaptureOnDemand(pid, title, trigger.PadId); }
-                            catch (Exception ex) { logger.Error(ex, "Error capturing screenshot from gamepad"); }
-                        });
+                        screenshotCapture.CaptureOnDemand(pid, title, trigger.PadId);
                     };
                     if (!gamepadAcquired)
                     {
@@ -238,6 +229,8 @@ namespace SharpMemories
                 screenshotCapture.StopCapture();
                 keyboardHook?.Dispose();
                 gamepadInput?.Dispose();
+                screenshotCapture.Dispose();
+                feedback?.Dispose();
                 logger.Info("Cleanup completed successfully");
             }
             catch (Exception e)

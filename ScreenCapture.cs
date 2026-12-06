@@ -132,6 +132,120 @@ namespace SharpMemories
             }
         }
 
+
+        [DllImport("user32.dll")] private static extern IntPtr GetDC(IntPtr hWnd);
+        [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool IsWindow(IntPtr hWnd);
+        [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool IsWindowVisible(IntPtr hWnd);
+        [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool IsIconic(IntPtr hWnd);
+        [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool GetClientRect(IntPtr hWnd, out RECT lpRect);
+        [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool ClientToScreen(IntPtr hWnd, ref POINT lpPoint);
+        [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+
+        private const int CAPTUREBLT = 0x40000000;
+
+        public static bool IsWindowUsable(IntPtr hWnd) =>
+            hWnd != IntPtr.Zero && IsWindow(hWnd);
+
+        /// <summary>Screen rectangle of a window's client area (what the game draws), if it is visible.</summary>
+        public static bool TryGetWindowClientRegion(IntPtr hWnd, out Rectangle rect)
+        {
+            rect = Rectangle.Empty;
+            if (hWnd == IntPtr.Zero || !IsWindow(hWnd) || !IsWindowVisible(hWnd) || IsIconic(hWnd)) return false;
+            if (!GetClientRect(hWnd, out RECT c)) return false;
+            var pt = new POINT { X = 0, Y = 0 };
+            if (!ClientToScreen(hWnd, ref pt)) return false;
+            int w = c.Right - c.Left, h = c.Bottom - c.Top;
+            if (w <= 0 || h <= 0) return false;
+            rect = new Rectangle(pt.X, pt.Y, w, h);
+            return true;
+        }
+
+        /// <summary>Bounds of the monitor holding the foreground window (works on any monitor / TV).</summary>
+        public static Rectangle GetForegroundMonitorBounds()
+        {
+            try
+            {
+                var fg = GetForegroundWindow();
+                if (fg != IntPtr.Zero) return System.Windows.Forms.Screen.FromHandle(fg).Bounds;
+            }
+            catch { }
+            return System.Windows.Forms.Screen.PrimaryScreen.Bounds;
+        }
+
+        /// <summary>
+        /// Fast path (the same approach screenshot tools use): one BitBlt of the composed desktop,
+        /// which includes DirectX/borderless games and works across monitors.
+        /// </summary>
+        public static Bitmap CaptureScreenRegion(Rectangle region)
+        {
+            if (region.Width <= 0 || region.Height <= 0) return null;
+
+            IntPtr hdcScreen = IntPtr.Zero, hdcDest = IntPtr.Zero, hBitmap = IntPtr.Zero, hOld = IntPtr.Zero;
+            try
+            {
+                hdcScreen = GetDC(IntPtr.Zero);
+                if (hdcScreen == IntPtr.Zero) return null;
+
+                hdcDest = CreateCompatibleDC(hdcScreen);
+                hBitmap = CreateCompatibleBitmap(hdcScreen, region.Width, region.Height);
+                if (hdcDest == IntPtr.Zero || hBitmap == IntPtr.Zero) return null;
+                hOld = SelectObject(hdcDest, hBitmap);
+
+                if (!BitBlt(hdcDest, 0, 0, region.Width, region.Height, hdcScreen, region.X, region.Y, SRCCOPY | CAPTUREBLT))
+                    return null;
+
+                return Image.FromHbitmap(hBitmap);
+            }
+            catch
+            {
+                return null;
+            }
+            finally
+            {
+                if (hOld != IntPtr.Zero) SelectObject(hdcDest, hOld);
+                if (hBitmap != IntPtr.Zero) DeleteObject(hBitmap);
+                if (hdcDest != IntPtr.Zero) DeleteDC(hdcDest);
+                if (hdcScreen != IntPtr.Zero) ReleaseDC(IntPtr.Zero, hdcScreen);
+            }
+        }
+
+        /// <summary>Cheap check (about 400 sampled pixels) for the all-black result some capture paths return.</summary>
+        public static bool IsMostlyBlack(Bitmap bmp)
+        {
+            try
+            {
+                var pf = bmp.PixelFormat;
+                if (pf != System.Drawing.Imaging.PixelFormat.Format32bppRgb &&
+                    pf != System.Drawing.Imaging.PixelFormat.Format32bppArgb &&
+                    pf != System.Drawing.Imaging.PixelFormat.Format32bppPArgb)
+                    return false;
+
+                var data = bmp.LockBits(new Rectangle(0, 0, bmp.Width, bmp.Height),
+                    System.Drawing.Imaging.ImageLockMode.ReadOnly, pf);
+                try
+                {
+                    int stepX = Math.Max(1, bmp.Width / 20), stepY = Math.Max(1, bmp.Height / 20);
+                    for (int y = 0; y < bmp.Height; y += stepY)
+                    {
+                        for (int x = 0; x < bmp.Width; x += stepX)
+                        {
+                            int v = Marshal.ReadInt32(data.Scan0, y * data.Stride + x * 4) & 0x00FFFFFF;
+                            if ((v & 0xF8F8F8) != 0) return false; // any pixel with a channel >= 8
+                        }
+                    }
+                    return true;
+                }
+                finally
+                {
+                    bmp.UnlockBits(data);
+                }
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
         private const int SRCCOPY = 0x00CC0020;
         private const uint PW_RENDERFULLCONTENT = 0x00000002;
         private const uint PW_CLIENTONLY = 0x00000001;
@@ -240,8 +354,8 @@ namespace SharpMemories
                 bool success = PrintWindow(hWnd, hdcDest, flags);
                 if (!success) return null;
 
-                var img = Image.FromHbitmap(hBitmap);
-                return new Bitmap(img);
+                // FromHbitmap copies the pixels, so the GDI handle can be released in finally
+                return Image.FromHbitmap(hBitmap);
             }
             catch
             {
@@ -281,8 +395,8 @@ namespace SharpMemories
                 var success = BitBlt(hdcDest, 0, 0, rect.Width, rect.Height, hdcSrc, 0, 0, SRCCOPY);
                 if (!success) return null;
 
-                var img = Image.FromHbitmap(hBitmap);
-                return new Bitmap(img);
+                // FromHbitmap copies the pixels, so the GDI handle can be released in finally
+                return Image.FromHbitmap(hBitmap);
             }
             catch
             {
