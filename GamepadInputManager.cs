@@ -15,6 +15,20 @@ namespace SharpMemories
         public string Combo { get; set; }
     }
 
+    public class GamepadInfo
+    {
+        public uint Id { get; set; }
+        public string Name { get; set; }
+        public GamepadBrand Brand { get; set; }
+    }
+
+    public class RecordingInfo
+    {
+        public int[] Buttons { get; set; }
+        public string PadName { get; set; }
+        public GamepadBrand Brand { get; set; }
+    }
+
     /// <summary>
     /// Polls every connected controller through SDL3 on a dedicated thread and raises
     /// <see cref="TriggerCallback"/> when a configured button/combination is pressed and
@@ -45,8 +59,8 @@ namespace SharpMemories
         private int refCount;
 
         // Recording state (settings UI)
-        private Action<int[]> recordComplete;
-        private Action<int[]> recordProgress;
+        private Action<RecordingInfo> recordComplete;
+        private Action<RecordingInfo> recordProgress;
         private readonly List<int> recordedButtons = new List<int>();
 
         /// <summary>Returns the combinations that should fire for a controller family.</summary>
@@ -59,6 +73,19 @@ namespace SharpMemories
         public Action<GamepadTrigger> TriggerCallback { get; set; }
 
         public bool IsAvailable => Sdl3.EnsureLoaded();
+
+        /// <summary>Raised (on the polling thread) when a controller is connected or removed.</summary>
+        public event Action PadsChanged;
+
+        public List<GamepadInfo> GetPads()
+        {
+            lock (pads)
+            {
+                return pads.Values
+                    .Select(p => new GamepadInfo { Id = p.Id, Name = p.Name, Brand = p.Brand })
+                    .ToList();
+            }
+        }
 
         public void Acquire()
         {
@@ -88,7 +115,7 @@ namespace SharpMemories
             }
         }
 
-        public void StartRecording(Action<int[]> onComplete, Action<int[]> onProgress)
+        public void StartRecording(Action<RecordingInfo> onComplete, Action<RecordingInfo> onProgress)
         {
             lock (stateLock)
             {
@@ -212,12 +239,14 @@ namespace SharpMemories
                 Sdl3.SDL_free(list);
             }
 
+            bool changed = false;
             lock (pads)
             {
                 foreach (var id in pads.Keys.ToList())
                 {
                     if (!present.Contains(id))
                     {
+                        changed = true;
                         logger.Info($"Gamepad disconnected: {pads[id].Name}");
                         try { Sdl3.SDL_CloseGamepad(pads[id].Handle); } catch { }
                         pads.Remove(id);
@@ -249,8 +278,15 @@ namespace SharpMemories
                         Brand = GamepadButtons.BrandFromType(type)
                     };
                     pads[id] = pad;
+                    changed = true;
                     logger.Info($"Gamepad connected: {pad.Name} (family: {pad.Brand})");
                 }
+            }
+
+            if (changed)
+            {
+                try { PadsChanged?.Invoke(); }
+                catch (Exception e) { logger.Error(e, "Error in PadsChanged handler"); }
             }
         }
 
@@ -286,8 +322,8 @@ namespace SharpMemories
             for (int b = 0; b < Sdl3.BUTTON_COUNT; b++)
                 pad.Down[b] = Sdl3.SDL_GetGamepadButton(pad.Handle, b);
 
-            Action<int[]> recComplete;
-            Action<int[]> recProgress;
+            Action<RecordingInfo> recComplete;
+            Action<RecordingInfo> recProgress;
             int[] recordedSnapshot = null;
             bool completeRecording = false;
 
@@ -329,8 +365,14 @@ namespace SharpMemories
                 pad.ActiveCombos.Clear();
                 try
                 {
-                    if (completeRecording) recComplete(recordedSnapshot);
-                    else if (recordedSnapshot != null) recProgress?.Invoke(recordedSnapshot);
+                    var info = recordedSnapshot == null ? null : new RecordingInfo
+                    {
+                        Buttons = recordedSnapshot,
+                        PadName = pad.Name,
+                        Brand = pad.Brand
+                    };
+                    if (completeRecording) recComplete(info);
+                    else if (info != null) recProgress?.Invoke(info);
                 }
                 catch (Exception e) { logger.Error(e, "Error in gamepad recording callback"); }
                 return;
@@ -401,6 +443,26 @@ namespace SharpMemories
             {
                 logger.Debug($"Rumble failed: {e.Message}");
             }
+        }
+
+        public int RumbleAll(ushort low, ushort high, uint durationMs)
+        {
+            int count = 0;
+            try
+            {
+                lock (pads)
+                {
+                    foreach (var pad in pads.Values)
+                    {
+                        if (Sdl3.SDL_RumbleGamepad(pad.Handle, low, high, durationMs)) count++;
+                    }
+                }
+            }
+            catch (Exception e)
+            {
+                logger.Debug($"Rumble failed: {e.Message}");
+            }
+            return count;
         }
 
         public void Dispose()

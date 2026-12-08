@@ -51,6 +51,7 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="FileHelpers.cs" />
+    <Compile Include="ComboDisplayConverter.cs" />
     <Compile Include="FeedbackManager.cs" />
     <Compile Include="FolderMonitorManager.cs" />
     <Compile Include="GamepadButtons.cs" />
@@ -59,6 +60,7 @@
     <Compile Include="PathVariables.cs" />
     <Compile Include="ScreenCapture.cs" />
     <Compile Include="Sdl3.cs" />
+    <Compile Include="SoundBuilder.cs" />
     <Compile Include="ScreenshotCaptureManager.cs" />
     <Compile Include="SharpMemories.cs" />
     <Compile Include="SharpMemoriesSettings.cs" />

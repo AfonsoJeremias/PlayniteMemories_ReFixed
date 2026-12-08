@@ -3,9 +3,14 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:local="clr-namespace:SharpMemories"
              mc:Ignorable="d"
              d:DesignHeight="400" d:DesignWidth="600">
-    <StackPanel>
+    <UserControl.Resources>
+        <local:ComboDisplayConverter x:Key="ComboDisplay"/>
+    </UserControl.Resources>
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+    <StackPanel Margin="0,0,16,16">
         <!--<TextBlock Text="Description for Option1:"/>
         <TextBox Text="{Binding Settings.Option1}"/>
         <TextBlock Text="Description for Option2:"/>
@@ -60,16 +65,33 @@
         <CheckBox Content="Enable gamepad screenshot shortcut (uses the same library filter as the hotkey above)" IsChecked="{Binding Settings.EnableGamepad}" Margin="0,0,0,6"/>
 
         <StackPanel IsEnabled="{Binding Settings.EnableGamepad}">
+            <TextBlock Text="Connected controllers" FontWeight="SemiBold" Margin="0,4,0,2"/>
+            <TextBlock Text="{Binding ConnectedControllersText}" TextWrapping="Wrap" Margin="20,0,0,8"/>
+
             <CheckBox Content="Use the controller's native screenshot button" IsChecked="{Binding Settings.GamepadUseDefaults}"/>
             <TextBlock Text="{Binding GamepadDefaultsDescription}" Opacity="0.7" Margin="20,2,0,8" TextWrapping="Wrap"/>
 
             <CheckBox Content="Trigger as soon as the button is pressed (fastest). Untick to trigger when released." IsChecked="{Binding Settings.GamepadTriggerOnPress}" Margin="0,0,0,8"/>
-            <TextBlock Text="Custom button combinations (e.g. hold L3 + R3):" Margin="0,4,0,4"/>
+
+            <TextBlock Text="Custom button combinations" FontWeight="SemiBold" Margin="0,4,0,4"/>
+            <TextBlock Text="(none yet)" Opacity="0.6" Margin="20,0,0,4">
+                <TextBlock.Style>
+                    <Style TargetType="TextBlock">
+                        <Setter Property="Visibility" Value="Collapsed"/>
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding Settings.GamepadCombos.Count}" Value="0">
+                                <Setter Property="Visibility" Value="Visible"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </TextBlock.Style>
+            </TextBlock>
             <ItemsControl ItemsSource="{Binding Settings.GamepadCombos}" Margin="20,0,0,0">
                 <ItemsControl.ItemTemplate>
                     <DataTemplate>
                         <StackPanel Orientation="Horizontal" Margin="0,2">
-                            <TextBlock Text="{Binding}" VerticalAlignment="Center" MinWidth="220" FontFamily="Consolas"/>
+                            <TextBlock Text="{Binding Converter={StaticResource ComboDisplay}}" VerticalAlignment="Center" MinWidth="200" FontWeight="SemiBold"/>
+                            <TextBlock Text="{Binding StringFormat='({0})'}" VerticalAlignment="Center" MinWidth="170" Opacity="0.55" FontFamily="Consolas"/>
                             <Button Content="Remove" Padding="8,2" Margin="8,0,0,0"
                                     Command="{Binding DataContext.RemoveGamepadComboCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
                                     CommandParameter="{Binding}"/>
@@ -78,44 +100,155 @@
                 </ItemsControl.ItemTemplate>
             </ItemsControl>
 
-            <StackPanel Orientation="Horizontal" Margin="20,6,0,0">
+            <StackPanel Orientation="Horizontal" Margin="20,8,0,0">
                 <Button Content="{Binding GamepadRecordButtonText}" Command="{Binding ToggleGamepadRecordingCommand}" Padding="10,4" MinWidth="170"/>
-                <TextBlock Text="{Binding GamepadStatus}" VerticalAlignment="Center" Margin="12,0,0,0" TextWrapping="Wrap"/>
+            </StackPanel>
+            <TextBlock Text="{Binding GamepadStatus}" TextWrapping="Wrap" Margin="20,6,0,0"/>
+
+            <StackPanel Orientation="Horizontal" Margin="20,8,0,0">
+                <TextBlock Text="Or type it:" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                <TextBox Width="220" Text="{Binding ManualCombo, UpdateSourceTrigger=PropertyChanged}" ToolTip="Example: leftstick+rightstick"/>
+                <Button Content="Add" Margin="6,0,0,0" Padding="10,2" Command="{Binding AddManualComboCommand}"/>
             </StackPanel>
             <TextBlock Margin="20,6,0,0" Opacity="0.7" TextWrapping="Wrap"
-                       Text="Button names use SDL's layout: a, b, x, y, back, guide, start, leftstick, rightstick, leftshoulder, rightshoulder, dpup, dpdown, dpleft, dpright, misc1 (Xbox Share / Switch Capture), paddle1-4, touchpad. The Xbox / PS / Home button can be used as 'guide'. Analog triggers are not supported."/>
+                       Text="Button names: a, b, x, y, back, guide, start, leftstick, rightstick, leftshoulder, rightshoulder, dpup, dpdown, dpleft, dpright, misc1 (Xbox Share / Switch Capture), paddle1-4, touchpad. The Xbox / PS / Home button is 'guide'. Combinations of up to 4 buttons are supported. Analog triggers are not supported."/>
         </StackPanel>
 
         <Separator Margin="0,12,0,12"/>
 
         <!-- Feedback -->
         <TextBlock Text="Screenshot Feedback (hotkey and gamepad)" FontWeight="Bold" Margin="0,0,0,6"/>
-        <CheckBox Content="Play a sound" IsChecked="{Binding Settings.FeedbackSound}"/>
-        <StackPanel Orientation="Horizontal" Margin="20,4,0,4" IsEnabled="{Binding Settings.FeedbackSound}">
-            <TextBlock Text="Custom sound (.wav, empty = system sound):" VerticalAlignment="Center" Margin="0,0,6,0"/>
-            <TextBox x:Name="FeedbackSoundText" Width="260" Text="{Binding Settings.FeedbackSoundPath, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
-            <Button Content="Browse..." Margin="6,0,0,0" Click="BrowseFeedbackSound_Click"/>
+        <CheckBox Content="Enable feedback after on-demand screenshots (master switch)" IsChecked="{Binding Settings.FeedbackEnabled}"/>
+        <TextBlock Opacity="0.7" TextWrapping="Wrap" Margin="20,2,0,6"
+                   Text="Pick any mix: sound, flash and rumble can each be turned on or off. Untick the master switch (or all three) for no feedback at all."/>
+
+        <StackPanel IsEnabled="{Binding Settings.FeedbackEnabled}" Margin="20,0,0,0">
+
+            <!-- Sound -->
+            <CheckBox Content="Sound" FontWeight="SemiBold" IsChecked="{Binding Settings.FeedbackSound}" Margin="0,4,0,2"/>
+            <StackPanel IsEnabled="{Binding Settings.FeedbackSound}" Margin="20,0,0,6">
+                <StackPanel Orientation="Horizontal" Margin="0,2">
+                    <TextBlock Text="Source:" Width="90" VerticalAlignment="Center"/>
+                    <ComboBox Width="220" SelectedValuePath="Tag" SelectedValue="{Binding Settings.FeedbackSoundSource, Mode=TwoWay}">
+                        <ComboBoxItem Content="Built-in shutter click" Tag="builtin"/>
+                        <ComboBoxItem Content="Windows system sound" Tag="system"/>
+                        <ComboBoxItem Content="Custom file" Tag="custom"/>
+                    </ComboBox>
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Margin="0,2" IsEnabled="{Binding Settings.IsSoundVolumeAdjustable}">
+                    <TextBlock Text="Volume:" Width="90" VerticalAlignment="Center"/>
+                    <Slider x:Name="SoundVolumeSlider" Width="220" Minimum="0" Maximum="100" SmallChange="1" LargeChange="10"
+                            TickFrequency="1" IsSnapToTickEnabled="True" VerticalAlignment="Center"
+                            Value="{Binding Settings.FeedbackSoundVolume, Mode=TwoWay}"/>
+                    <TextBlock Text="{Binding Value, ElementName=SoundVolumeSlider, StringFormat={}{0:0}%}" Width="45" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Margin="0,2" IsEnabled="{Binding Settings.IsSoundCustom}">
+                    <TextBlock Text="File:" Width="90" VerticalAlignment="Center"/>
+                    <TextBox Width="260" Text="{Binding Settings.FeedbackSoundPath, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                    <Button Content="Browse..." Margin="6,0,0,0" Click="BrowseFeedbackSound_Click"/>
+                </StackPanel>
+                <TextBlock Margin="90,0,0,2" Opacity="0.7" TextWrapping="Wrap"
+                           Text="Custom file: .wav (16-bit) gets exact volume control; mp3 / other formats are also supported. The Windows system sound ignores the volume slider."/>
+                <Button Content="Test sound" HorizontalAlignment="Left" Margin="90,4,0,0" Padding="10,2" Command="{Binding TestSoundCommand}"/>
+            </StackPanel>
+
+            <!-- Flash -->
+            <CheckBox Content="Screen flash" FontWeight="SemiBold" IsChecked="{Binding Settings.FeedbackFlash}" Margin="0,6,0,2"/>
+            <StackPanel IsEnabled="{Binding Settings.FeedbackFlash}" Margin="20,0,0,6">
+                <StackPanel Orientation="Horizontal" Margin="0,2">
+                    <TextBlock Text="Style:" Width="90" VerticalAlignment="Center"/>
+                    <ComboBox Width="220" SelectedValuePath="Tag" SelectedValue="{Binding Settings.FeedbackFlashStyle, Mode=TwoWay}">
+                        <ComboBoxItem Content="Border + light tint" Tag="both"/>
+                        <ComboBoxItem Content="Border only" Tag="border"/>
+                        <ComboBoxItem Content="Full-screen tint" Tag="fill"/>
+                    </ComboBox>
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Margin="0,2">
+                    <TextBlock Text="Colour:" Width="90" VerticalAlignment="Center"/>
+                    <Border Width="22" Height="22" BorderBrush="Gray" BorderThickness="1" Margin="0,0,6,0" Background="{Binding Settings.FeedbackFlashColor}"/>
+                    <TextBox Width="90" Text="{Binding Settings.FeedbackFlashColor, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" ToolTip="Hex colour, e.g. #FFFFFF"/>
+                    <Button Content="Pick..." Margin="6,0,0,0" Padding="10,2" Click="PickFlashColor_Click"/>
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Margin="0,2">
+                    <TextBlock Text="Intensity:" Width="90" VerticalAlignment="Center"/>
+                    <Slider x:Name="FlashIntensitySlider" Width="220" Minimum="5" Maximum="100" SmallChange="1" LargeChange="10"
+                            TickFrequency="1" IsSnapToTickEnabled="True" VerticalAlignment="Center"
+                            Value="{Binding Settings.FeedbackFlashIntensity, Mode=TwoWay}"/>
+                    <TextBlock Text="{Binding Value, ElementName=FlashIntensitySlider, StringFormat={}{0:0}%}" Width="45" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Margin="0,2">
+                    <TextBlock Text="Duration:" Width="90" VerticalAlignment="Center"/>
+                    <Slider x:Name="FlashDurationSlider" Width="220" Minimum="100" Maximum="2000" SmallChange="10" LargeChange="100"
+                            TickFrequency="10" IsSnapToTickEnabled="True" VerticalAlignment="Center"
+                            Value="{Binding Settings.FeedbackFlashMs, Mode=TwoWay}"/>
+                    <TextBlock Text="{Binding Value, ElementName=FlashDurationSlider, StringFormat={}{0:0} ms}" Width="70" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                </StackPanel>
+                <TextBlock Margin="90,0,0,2" Opacity="0.7" TextWrapping="Wrap"
+                           Text="Shown on borderless / windowed games. It is never included in the screenshot. Not visible over exclusive-fullscreen games (sound and rumble still work)."/>
+                <Button Content="Test flash" HorizontalAlignment="Left" Margin="90,4,0,0" Padding="10,2" Command="{Binding TestFlashCommand}"/>
+            </StackPanel>
+
+            <!-- Rumble -->
+            <CheckBox Content="Controller rumble (only for gamepad shortcuts)" FontWeight="SemiBold" IsChecked="{Binding Settings.FeedbackRumble}" Margin="0,6,0,2"/>
+            <StackPanel IsEnabled="{Binding Settings.FeedbackRumble}" Margin="20,0,0,6">
+                <StackPanel Orientation="Horizontal" Margin="0,2">
+                    <TextBlock Text="Strength:" Width="90" VerticalAlignment="Center"/>
+                    <Slider x:Name="RumbleStrengthSlider" Width="220" Minimum="0" Maximum="100" SmallChange="1" LargeChange="10"
+                            TickFrequency="1" IsSnapToTickEnabled="True" VerticalAlignment="Center"
+                            Value="{Binding Settings.FeedbackRumbleStrength, Mode=TwoWay}"/>
+                    <TextBlock Text="{Binding Value, ElementName=RumbleStrengthSlider, StringFormat={}{0:0}%}" Width="45" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Margin="0,2">
+                    <TextBlock Text="Duration:" Width="90" VerticalAlignment="Center"/>
+                    <Slider x:Name="RumbleDurationSlider" Width="220" Minimum="50" Maximum="2000" SmallChange="10" LargeChange="100"
+                            TickFrequency="10" IsSnapToTickEnabled="True" VerticalAlignment="Center"
+                            Value="{Binding Settings.FeedbackRumbleMs, Mode=TwoWay}"/>
+                    <TextBlock Text="{Binding Value, ElementName=RumbleDurationSlider, StringFormat={}{0:0} ms}" Width="70" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                </StackPanel>
+                <Button Content="Test rumble" HorizontalAlignment="Left" Margin="90,4,0,0" Padding="10,2" Command="{Binding TestRumbleCommand}"/>
+            </StackPanel>
         </StackPanel>
-        <CheckBox Content="Flash the screen (works on borderless/windowed games; not over exclusive fullscreen)" IsChecked="{Binding Settings.FeedbackFlash}" Margin="0,4,0,0"/>
-        <StackPanel Orientation="Horizontal" Margin="20,4,0,4" IsEnabled="{Binding Settings.FeedbackFlash}">
-            <TextBlock Text="Flash duration (ms):" VerticalAlignment="Center" Margin="0,0,6,0"/>
-            <TextBox Width="60" Text="{Binding Settings.FeedbackFlashMs}"/>
+
+        <StackPanel Orientation="Horizontal" Margin="20,6,0,0">
+            <Button Content="Reset feedback to defaults" Padding="10,2" Command="{Binding ResetFeedbackCommand}"/>
+            <TextBlock Text="{Binding FeedbackTestStatus}" VerticalAlignment="Center" Margin="12,0,0,0" TextWrapping="Wrap"/>
         </StackPanel>
-        <CheckBox Content="Rumble the controller that took the screenshot" IsChecked="{Binding Settings.FeedbackRumble}" Margin="0,4,0,0"/>
 
         <Separator Margin="0,12,0,12"/>
 
-        <!-- Image output -->
-        <TextBlock Text="Image Output" FontWeight="Bold" Margin="0,0,0,6"/>
-        <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+        <!-- Capture & image output -->
+        <TextBlock Text="Capture and Image Output" FontWeight="Bold" Margin="0,0,0,6"/>
+        <StackPanel Orientation="Horizontal" Margin="0,2">
+            <TextBlock Text="Capture area (hotkey / gamepad):" VerticalAlignment="Center" Margin="0,0,6,0"/>
+            <ComboBox Width="230" SelectedValuePath="Tag" SelectedValue="{Binding Settings.CaptureArea, Mode=TwoWay}">
+                <ComboBoxItem Content="Game window" Tag="game"/>
+                <ComboBoxItem Content="Whole monitor" Tag="monitor"/>
+            </ComboBox>
+        </StackPanel>
+
+        <TextBlock Text="Mouse cursor in screenshots" FontWeight="SemiBold" Margin="0,8,0,2"/>
+        <CheckBox Content="Show the cursor in hotkey screenshots" IsChecked="{Binding Settings.CursorInHotkey}" Margin="20,0,0,0"/>
+        <CheckBox Content="Show the cursor in gamepad screenshots" IsChecked="{Binding Settings.CursorInGamepad}" Margin="20,2,0,0"/>
+        <CheckBox Content="Show the cursor in timed (automatic) screenshots" IsChecked="{Binding Settings.CursorInTimed}" Margin="20,2,0,0"/>
+        <TextBlock Margin="20,2,0,0" Opacity="0.7" Text="Untick to hide the cursor. It is only drawn when the game is actually showing it."/>
+
+        <StackPanel Orientation="Horizontal" Margin="0,10,0,4">
             <TextBlock Text="Format:" VerticalAlignment="Center" Margin="0,0,6,0"/>
             <ComboBox Width="100" SelectedValuePath="Tag" SelectedValue="{Binding Settings.ImageFormat, Mode=TwoWay}">
                 <ComboBoxItem Content="PNG" Tag="png"/>
                 <ComboBoxItem Content="JPEG" Tag="jpg"/>
             </ComboBox>
-            <TextBlock Text="JPEG quality (1-100):" VerticalAlignment="Center" Margin="16,0,6,0"/>
-            <TextBox Width="50" Text="{Binding Settings.JpegQuality}" IsEnabled="{Binding Settings.IsJpeg}"/>
         </StackPanel>
-        <CheckBox Content="Include the mouse cursor in screenshots" IsChecked="{Binding Settings.CaptureCursor}" Margin="0,4,0,0"/>
+        <StackPanel Orientation="Horizontal" Margin="0,2" IsEnabled="{Binding Settings.IsJpeg}">
+            <TextBlock Text="JPEG quality:" Width="90" VerticalAlignment="Center"/>
+            <Slider x:Name="JpegQualitySlider" Width="220" Minimum="1" Maximum="100" SmallChange="1" LargeChange="10"
+                    TickFrequency="1" IsSnapToTickEnabled="True" VerticalAlignment="Center"
+                    Value="{Binding Settings.JpegQuality, Mode=TwoWay}"/>
+            <TextBlock Text="{Binding Value, ElementName=JpegQualitySlider, StringFormat={}{0:0}}" Width="45" Margin="8,0,0,0" VerticalAlignment="Center"/>
+        </StackPanel>
+
+        <CheckBox Content="Save screenshots in a subfolder per game" IsChecked="{Binding Settings.SubfolderPerGame}" Margin="0,8,0,0"/>
+        <Button Content="Open screenshots folder" HorizontalAlignment="Left" Margin="0,8,0,0" Padding="10,3" Command="{Binding OpenScreenshotsFolderCommand}"/>
     </StackPanel>
+    </ScrollViewer>
 </UserControl>

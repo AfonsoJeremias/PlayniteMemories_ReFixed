@@ -145,7 +145,7 @@ namespace SharpMemories
                         pendingSaves.Wait();
                         acquired = true;
 
-                        bmp = GrabOnDemand(req.ProcessId);
+                        bmp = GrabOnDemand(req.ProcessId, req.PadId.HasValue);
                         if (bmp == null)
                         {
                             logger.Warn("On-demand capture returned no image");
@@ -204,15 +204,31 @@ namespace SharpMemories
             return cachedWindow;
         }
 
-        private Bitmap GrabOnDemand(int processId)
+        private Bitmap GrabOnDemand(int processId, bool fromGamepad)
         {
             var hwnd = ResolveGameWindow(processId);
 
-            // The game's visible area, or else the monitor that has focus
-            if (!ScreenCapture.TryGetWindowClientRegion(hwnd, out Rectangle region))
+            Rectangle region;
+            bool wholeMonitor = string.Equals(settings?.Settings?.CaptureArea, "monitor", StringComparison.OrdinalIgnoreCase);
+            if (wholeMonitor)
+            {
+                // Whole monitor the game is on (or the focused one)
+                try
+                {
+                    region = hwnd != IntPtr.Zero && ScreenCapture.IsWindowUsable(hwnd)
+                        ? System.Windows.Forms.Screen.FromHandle(hwnd).Bounds
+                        : ScreenCapture.GetForegroundMonitorBounds();
+                }
+                catch { region = ScreenCapture.GetForegroundMonitorBounds(); }
+            }
+            else if (!ScreenCapture.TryGetWindowClientRegion(hwnd, out region))
+            {
+                // The game's visible area, or else the monitor that has focus
                 region = ScreenCapture.GetForegroundMonitorBounds();
+            }
 
             var origin = region.Location;
+            Feedback?.PrepareForCapture();
             var bmp = ScreenCapture.CaptureScreenRegion(region);
 
             // Rare: some paths return black; try the per-window methods instead
@@ -230,8 +246,9 @@ namespace SharpMemories
             if (bmp == null) bmp = ScreenCapture.CaptureScreen();
             if (bmp == null) return null;
 
-            if (settings?.Settings?.CaptureCursor == true)
-                ScreenCapture.DrawCursor(bmp, origin);
+            bool cursor = fromGamepad ? settings?.Settings?.CursorInGamepad == true
+                                      : settings?.Settings?.CursorInHotkey == true;
+            if (cursor) ScreenCapture.DrawCursor(bmp, origin);
 
             return bmp;
         }
@@ -313,7 +330,7 @@ namespace SharpMemories
                     return;
                 }
 
-                if (settings?.Settings?.CaptureCursor == true)
+                if (settings?.Settings?.CursorInTimed == true)
                 {
                     ScreenCapture.DrawCursor(bmp, ScreenCapture.GetCaptureOrigin(capturedWindow));
                 }
@@ -355,7 +372,7 @@ namespace SharpMemories
             }
 
             var safeTitle = FileHelpers.MakeSafeFilename(gameTitle ?? "game");
-            var folder = Path.Combine(outFolder, safeTitle);
+            var folder = (settings?.Settings?.SubfolderPerGame ?? true) ? Path.Combine(outFolder, safeTitle) : outFolder;
             Directory.CreateDirectory(folder);
 
             var format = (settings?.Settings?.ImageFormat ?? "png").Trim().ToLowerInvariant();

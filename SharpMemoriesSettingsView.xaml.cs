@@ -81,6 +81,30 @@ namespace SharpMemories
             }
         }
 
+        private void PickFlashColor_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                var vm = DataContext as SharpMemoriesSettingsViewModel;
+                if (vm == null) return;
+
+                using (var dlg = new ColorDialog { FullOpen = true, AnyColor = true })
+                {
+                    try { dlg.Color = System.Drawing.ColorTranslator.FromHtml(vm.Settings.FeedbackFlashColor); }
+                    catch { dlg.Color = System.Drawing.Color.White; }
+
+                    if (dlg.ShowDialog() == DialogResult.OK)
+                    {
+                        vm.Settings.FeedbackFlashColor = $"#{dlg.Color.R:X2}{dlg.Color.G:X2}{dlg.Color.B:X2}";
+                    }
+                }
+            }
+            catch (Exception)
+            {
+                // ignore UI errors
+            }
+        }
+
         private void BrowseFeedbackSound_Click(object sender, RoutedEventArgs e)
         {
             try

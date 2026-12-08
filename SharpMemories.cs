@@ -40,6 +40,7 @@ namespace SharpMemories
             settings.GamepadManager = gamepadInput;
             feedback = new FeedbackManager(settings, gamepadInput);
             screenshotCapture.Feedback = feedback;
+            settings.Feedback = feedback;
             Properties = new GenericPluginProperties
             {
                 HasSettings = true

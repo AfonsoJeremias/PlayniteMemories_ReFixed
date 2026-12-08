@@ -49,16 +49,28 @@ namespace SharpMemories
         private ObservableCollection<string> gamepadCombos = new ObservableCollection<string>();
 
         // Feedback after on-demand captures (hotkey and gamepad)
+        private bool feedbackEnabled = true;
         private bool feedbackSound = true;
+        private string feedbackSoundSource = "builtin"; // builtin | system | custom
         private string feedbackSoundPath = string.Empty;
+        private int feedbackSoundVolume = 70;
         private bool feedbackFlash = true;
         private int feedbackFlashMs = 350;
+        private int feedbackFlashIntensity = 60;
+        private string feedbackFlashColor = "#FFFFFF";
+        private string feedbackFlashStyle = "both"; // border | fill | both
         private bool feedbackRumble = true;
+        private int feedbackRumbleStrength = 60;
+        private int feedbackRumbleMs = 220;
 
-        // Image output
+        // Image output / capture
         private string imageFormat = "png";
         private int jpegQuality = 85;
-        private bool captureCursor = false;
+        private string captureArea = "game"; // game | monitor
+        private bool cursorInHotkey = false;
+        private bool cursorInGamepad = false;
+        private bool cursorInTimed = false;
+        private bool subfolderPerGame = true;
 
         public bool Enabled { get => enabled; set => SetValue(ref enabled, value); }
         public int IntervalMinutes { get => intervalMinutes; set => SetValue(ref intervalMinutes, value); }
@@ -84,20 +96,56 @@ namespace SharpMemories
         public ObservableCollection<string> GamepadCombos { get => gamepadCombos; set => SetValue(ref gamepadCombos, value); }
 
         // Feedback properties
+        public bool FeedbackEnabled { get => feedbackEnabled; set => SetValue(ref feedbackEnabled, value); }
         public bool FeedbackSound { get => feedbackSound; set => SetValue(ref feedbackSound, value); }
+        public string FeedbackSoundSource { get => feedbackSoundSource; set { SetValue(ref feedbackSoundSource, value); OnPropertyChanged(nameof(IsSoundCustom)); OnPropertyChanged(nameof(IsSoundVolumeAdjustable)); } }
         public string FeedbackSoundPath { get => feedbackSoundPath; set => SetValue(ref feedbackSoundPath, value); }
+        public int FeedbackSoundVolume { get => feedbackSoundVolume; set => SetValue(ref feedbackSoundVolume, value); }
         public bool FeedbackFlash { get => feedbackFlash; set => SetValue(ref feedbackFlash, value); }
         public int FeedbackFlashMs { get => feedbackFlashMs; set => SetValue(ref feedbackFlashMs, value); }
+        public int FeedbackFlashIntensity { get => feedbackFlashIntensity; set => SetValue(ref feedbackFlashIntensity, value); }
+        public string FeedbackFlashColor { get => feedbackFlashColor; set => SetValue(ref feedbackFlashColor, value); }
+        public string FeedbackFlashStyle { get => feedbackFlashStyle; set => SetValue(ref feedbackFlashStyle, value); }
         public bool FeedbackRumble { get => feedbackRumble; set => SetValue(ref feedbackRumble, value); }
+        public int FeedbackRumbleStrength { get => feedbackRumbleStrength; set => SetValue(ref feedbackRumbleStrength, value); }
+        public int FeedbackRumbleMs { get => feedbackRumbleMs; set => SetValue(ref feedbackRumbleMs, value); }
 
-        // Image output properties
+        [Playnite.SDK.Data.DontSerialize]
+        public bool IsSoundCustom => string.Equals(feedbackSoundSource, "custom", StringComparison.OrdinalIgnoreCase);
+
+        [Playnite.SDK.Data.DontSerialize]
+        public bool IsSoundVolumeAdjustable => !string.Equals(feedbackSoundSource, "system", StringComparison.OrdinalIgnoreCase);
+
+        // Image output / capture properties
         public string ImageFormat { get => imageFormat; set { SetValue(ref imageFormat, value); OnPropertyChanged(nameof(IsJpeg)); } }
         public int JpegQuality { get => jpegQuality; set => SetValue(ref jpegQuality, value); }
-        public bool CaptureCursor { get => captureCursor; set => SetValue(ref captureCursor, value); }
+        public string CaptureArea { get => captureArea; set => SetValue(ref captureArea, value); }
+        public bool CursorInHotkey { get => cursorInHotkey; set => SetValue(ref cursorInHotkey, value); }
+        public bool CursorInGamepad { get => cursorInGamepad; set => SetValue(ref cursorInGamepad, value); }
+        public bool CursorInTimed { get => cursorInTimed; set => SetValue(ref cursorInTimed, value); }
+        public bool SubfolderPerGame { get => subfolderPerGame; set => SetValue(ref subfolderPerGame, value); }
 
         [Playnite.SDK.Data.DontSerialize]
         public bool IsJpeg => string.Equals(imageFormat, "jpg", StringComparison.OrdinalIgnoreCase)
                            || string.Equals(imageFormat, "jpeg", StringComparison.OrdinalIgnoreCase);
+
+        public void ResetFeedbackToDefaults()
+        {
+            var d = new SharpMemoriesSettings();
+            FeedbackEnabled = d.feedbackEnabled;
+            FeedbackSound = d.feedbackSound;
+            FeedbackSoundSource = d.feedbackSoundSource;
+            FeedbackSoundPath = d.feedbackSoundPath;
+            FeedbackSoundVolume = d.feedbackSoundVolume;
+            FeedbackFlash = d.feedbackFlash;
+            FeedbackFlashMs = d.feedbackFlashMs;
+            FeedbackFlashIntensity = d.feedbackFlashIntensity;
+            FeedbackFlashColor = d.feedbackFlashColor;
+            FeedbackFlashStyle = d.feedbackFlashStyle;
+            FeedbackRumble = d.feedbackRumble;
+            FeedbackRumbleStrength = d.feedbackRumbleStrength;
+            FeedbackRumbleMs = d.feedbackRumbleMs;
+        }
 
         // Per-library hotkey enable property - exposed as dictionary
         public Dictionary<Guid, bool> HotkeyEnabledByLibrary
@@ -204,8 +252,16 @@ namespace SharpMemories
 
         // ---- Gamepad shortcut UI support ----
 
+        private const int RecordTimeoutSeconds = 20;
+
         /// <summary>Set by the plugin so the settings page can record controller combinations.</summary>
         public GamepadInputManager GamepadManager { get; set; }
+
+        /// <summary>Set by the plugin so the settings page can test sound / flash / rumble.</summary>
+        public FeedbackManager Feedback { get; set; }
+
+        private bool gamepadAcquired;
+        private System.Threading.Timer recordTimeout;
 
         private bool isRecordingGamepad = false;
         public bool IsRecordingGamepad
@@ -221,64 +277,259 @@ namespace SharpMemories
 
         public string GamepadRecordButtonText => IsRecordingGamepad ? "Cancel" : "Record new combination";
 
-        private string gamepadStatus = string.Empty;
+        private string gamepadStatus = "Press \"Record\", then press (or hold) the button(s) you want on your controller and release them.";
         public string GamepadStatus
         {
             get => gamepadStatus;
             set { gamepadStatus = value; OnPropertyChanged(); }
         }
 
+        private string connectedControllersText = string.Empty;
+        public string ConnectedControllersText
+        {
+            get => connectedControllersText;
+            set { connectedControllersText = value; OnPropertyChanged(); }
+        }
+
+        private string manualCombo = string.Empty;
+        public string ManualCombo
+        {
+            get => manualCombo;
+            set { manualCombo = value; OnPropertyChanged(); }
+        }
+
         public string GamepadDefaultsDescription =>
-            "Xbox: Share button  |  PlayStation: Create / Share button  |  Switch Pro: Capture button";
+            "Xbox: Share button   |   PlayStation: Create (PS5) / Share (PS4) button   |   Switch Pro: Capture button";
+
+        private string feedbackTestStatus = string.Empty;
+        public string FeedbackTestStatus
+        {
+            get => feedbackTestStatus;
+            set { feedbackTestStatus = value; OnPropertyChanged(); }
+        }
+
+        private void RefreshConnectedControllers()
+        {
+            RunOnUi(() =>
+            {
+                if (GamepadManager == null || !GamepadManager.IsAvailable)
+                {
+                    ConnectedControllersText = "Gamepad support is unavailable: " + (Sdl3.LoadError ?? "unknown error") + " (see the Playnite log).";
+                    return;
+                }
+
+                var pads = GamepadManager.GetPads();
+                if (pads.Count == 0)
+                {
+                    ConnectedControllersText = "No controller detected. Connect one (USB or Bluetooth) and press any button - it is detected automatically.";
+                    return;
+                }
+
+                ConnectedControllersText = string.Join("\n", pads.Select(p =>
+                {
+                    var native = GamepadButtons.ComboToDisplay(GamepadButtons.DefaultShortcut(p.Brand), p.Brand);
+                    return $"\u2022 {p.Name}  ({p.Brand})  -  native screenshot button: {native}";
+                }));
+            });
+        }
+
+        private void StartGamepadSession()
+        {
+            if (gamepadAcquired) return;
+            if (GamepadManager != null && GamepadManager.IsAvailable)
+            {
+                GamepadManager.PadsChanged += RefreshConnectedControllers;
+                GamepadManager.Acquire();
+                gamepadAcquired = true;
+            }
+            RefreshConnectedControllers();
+        }
+
+        private void EndGamepadSession()
+        {
+            StopGamepadRecording();
+            if (!gamepadAcquired) return;
+            gamepadAcquired = false;
+            GamepadManager.PadsChanged -= RefreshConnectedControllers;
+            GamepadManager.Release();
+        }
 
         public RelayCommand ToggleGamepadRecordingCommand => new RelayCommand(() =>
         {
             if (IsRecordingGamepad)
             {
                 StopGamepadRecording();
-                GamepadStatus = string.Empty;
+                GamepadStatus = "Recording cancelled.";
                 return;
             }
 
             if (GamepadManager == null || !GamepadManager.IsAvailable)
             {
-                GamepadStatus = "Gamepad support is unavailable: " + (Sdl3.LoadError ?? "unknown error") + " (see the Playnite log)";
+                GamepadStatus = "Gamepad support is unavailable: " + (Sdl3.LoadError ?? "unknown error") + " (see the Playnite log).";
+                return;
+            }
+
+            StartGamepadSession();
+            if (GamepadManager.GetPads().Count == 0)
+            {
+                GamepadStatus = "No controller detected. Connect a controller, press any button, then try again.";
                 return;
             }
 
             IsRecordingGamepad = true;
-            GamepadStatus = "Press the button(s) on your controller, then release them...";
-            GamepadManager.Acquire();
+            GamepadStatus = $"Listening on all controllers... press the button, or hold the combination, then release. ({RecordTimeoutSeconds}s)";
+
+            recordTimeout?.Dispose();
+            recordTimeout = new System.Threading.Timer(_ => RunOnUi(() =>
+            {
+                if (!IsRecordingGamepad) return;
+                StopGamepadRecording();
+                GamepadStatus = "Nothing was pressed - recording stopped. Click \"Record new combination\" to try again.";
+            }), null, RecordTimeoutSeconds * 1000, System.Threading.Timeout.Infinite);
+
             GamepadManager.StartRecording(
-                buttons => RunOnUi(() =>
+                info => RunOnUi(() => OnComboRecorded(info)),
+                info => RunOnUi(() =>
                 {
-                    var combo = GamepadButtons.ComboToString(buttons);
-                    if (Settings.GamepadCombos.Contains(combo))
-                        GamepadStatus = $"'{GamepadButtons.ComboToDisplay(buttons)}' is already in the list.";
-                    else
-                    {
-                        Settings.GamepadCombos.Add(combo);
-                        GamepadStatus = $"Added: {GamepadButtons.ComboToDisplay(buttons)}";
-                    }
-                    StopGamepadRecording();
-                }),
-                buttons => RunOnUi(() =>
-                    GamepadStatus = $"Detected: {GamepadButtons.ComboToDisplay(buttons)} (release to confirm)")
+                    if (!IsRecordingGamepad) return;
+                    var text = GamepadButtons.ComboToDisplay(info.Buttons, info.Brand);
+                    GamepadStatus = info.Buttons.Length >= GamepadButtons.MaxComboButtons
+                        ? $"Detected: {text} on {info.PadName} (maximum of {GamepadButtons.MaxComboButtons} buttons) - release to confirm."
+                        : $"Detected: {text} on {info.PadName} - keep holding to add more buttons, or release to confirm.";
+                })
             );
+        });
+
+        private void OnComboRecorded(RecordingInfo info)
+        {
+            StopGamepadRecording();
+            if (info?.Buttons == null || info.Buttons.Length == 0) return;
+            AddCombo(info.Buttons, info.Brand, info.PadName);
+        }
+
+        private void AddCombo(int[] buttons, GamepadBrand brand, string padName)
+        {
+            var combo = GamepadButtons.ComboToString(buttons);
+            var display = GamepadButtons.ComboToDisplay(buttons, brand);
+            var sorted = buttons.OrderBy(b => b).ToArray();
+
+            if (Settings.GamepadUseDefaults && GamepadButtons.DefaultShortcut(brand).OrderBy(b => b).SequenceEqual(sorted))
+            {
+                GamepadStatus = $"{display} is already the native screenshot button of this controller - it works without adding it.";
+                return;
+            }
+
+            if (Settings.GamepadCombos.Any(c => GamepadButtons.ParseCombo(c)?.OrderBy(b => b).SequenceEqual(sorted) == true))
+            {
+                GamepadStatus = $"{display} is already in the list.";
+                return;
+            }
+
+            Settings.GamepadCombos.Add(combo);
+
+            var note = string.Empty;
+            if (buttons.Length == 1 && buttons[0] == GamepadButtons.Guide)
+                note = " Note: the Xbox/PS/Home button may also open the Game Bar, Steam or the console overlay - if it conflicts, use a combination.";
+            else if (buttons.Length == 1 && buttons[0] <= 3)
+                note = " Warning: this is a face button the game also uses. A combination such as L3 + R3 is safer.";
+
+            GamepadStatus = string.IsNullOrEmpty(padName)
+                ? $"Added: {display}.{note}"
+                : $"Added: {display} (recorded on {padName}).{note}";
+        }
+
+        public RelayCommand AddManualComboCommand => new RelayCommand(() =>
+        {
+            var text = ManualCombo?.Trim();
+            if (string.IsNullOrEmpty(text))
+            {
+                GamepadStatus = "Type button names separated by + or , (for example: leftstick+rightstick).";
+                return;
+            }
+
+            foreach (var part in text.Split(new[] { ',', '+' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (GamepadButtons.Parse(part) < 0)
+                {
+                    GamepadStatus = $"Unknown button name '{part.Trim()}'. Valid names: a, b, x, y, back, guide, start, leftstick, rightstick, leftshoulder, rightshoulder, dpup, dpdown, dpleft, dpright, misc1, paddle1-4, touchpad, share, xbox.";
+                    return;
+                }
+            }
+
+            var buttons = GamepadButtons.ParseCombo(text);
+            if (buttons == null)
+            {
+                GamepadStatus = $"A combination needs 1 to {GamepadButtons.MaxComboButtons} different buttons.";
+                return;
+            }
+
+            AddCombo(buttons, GamepadBrand.Generic, null);
+            ManualCombo = string.Empty;
         });
 
         public RelayCommand<string> RemoveGamepadComboCommand => new RelayCommand<string>(combo =>
         {
-            if (combo != null) Settings.GamepadCombos.Remove(combo);
+            if (combo != null)
+            {
+                Settings.GamepadCombos.Remove(combo);
+                GamepadStatus = $"Removed: {GamepadButtons.ComboStringToDisplay(combo)}";
+            }
         });
 
         private void StopGamepadRecording()
         {
+            recordTimeout?.Dispose();
+            recordTimeout = null;
             if (!IsRecordingGamepad) return;
             GamepadManager?.StopRecording();
-            GamepadManager?.Release();
             IsRecordingGamepad = false;
         }
+
+        // ---- Feedback test / misc commands ----
+
+        public RelayCommand TestSoundCommand => new RelayCommand(() =>
+        {
+            Feedback?.TestSound();
+            FeedbackTestStatus = Settings.FeedbackSoundSource == "system"
+                ? "Playing the Windows sound (its volume is controlled by Windows)."
+                : "Playing the sound.";
+        });
+
+        public RelayCommand TestFlashCommand => new RelayCommand(() =>
+        {
+            Feedback?.TestFlash();
+            FeedbackTestStatus = "Flash shown on the monitor with focus.";
+        });
+
+        public RelayCommand TestRumbleCommand => new RelayCommand(() =>
+        {
+            StartGamepadSession();
+            int n = Feedback?.TestRumble() ?? 0;
+            FeedbackTestStatus = n > 0
+                ? $"Rumble sent to {n} controller(s)."
+                : "No controller rumbled. Connect a controller that supports vibration (over Bluetooth some pads do not).";
+        });
+
+        public RelayCommand ResetFeedbackCommand => new RelayCommand(() =>
+        {
+            Settings.ResetFeedbackToDefaults();
+            FeedbackTestStatus = "Feedback settings reset to the defaults.";
+        });
+
+        public RelayCommand OpenScreenshotsFolderCommand => new RelayCommand(() =>
+        {
+            try
+            {
+                var folder = PathVariables.Expand(Settings.OutputFolder);
+                if (string.IsNullOrWhiteSpace(folder)) return;
+                System.IO.Directory.CreateDirectory(folder);
+                System.Diagnostics.Process.Start("explorer.exe", $"\"{folder}\"");
+            }
+            catch (Exception ex)
+            {
+                LogManager.GetLogger().Error(ex, "Could not open the screenshots folder");
+            }
+        });
 
         private static void RunOnUi(Action action)
         {
@@ -314,6 +565,10 @@ namespace SharpMemories
             // Code executed when settings view is opened and user starts editing values.
             editingClone = Serialization.GetClone(Settings);
 
+            // Keeps controllers open while the page is visible: connected-controller list,
+            // recording and the rumble test all need it.
+            StartGamepadSession();
+
             // Populate library plugins list from Playnite API
             try
             {
@@ -340,14 +595,14 @@ namespace SharpMemories
         {
             // Code executed when user decides to cancel any changes made since BeginEdit was called.
             // This method should revert any changes made to Option1 and Option2.
-            StopGamepadRecording();
+            EndGamepadSession();
             Settings = editingClone;
         }
 
         public void EndEdit()
         {
             // Code executed when user decides to confirm changes made since BeginEdit was called.
-            StopGamepadRecording();
+            EndGamepadSession();
 
             // Save the library plugin settings back to the dictionary
             if (LibraryPlugins != null)
@@ -372,8 +627,25 @@ namespace SharpMemories
                 errors.Add("JPEG quality must be between 1 and 100.");
             if (Settings.FeedbackFlashMs < 100 || Settings.FeedbackFlashMs > 2000)
                 errors.Add("Flash duration must be between 100 and 2000 ms.");
-            if (!string.IsNullOrWhiteSpace(Settings.FeedbackSoundPath) && !System.IO.File.Exists(PathVariables.Expand(Settings.FeedbackSoundPath)))
-                errors.Add("The custom screenshot sound file does not exist.");
+            if (Settings.FeedbackRumbleMs < 50 || Settings.FeedbackRumbleMs > 2000)
+                errors.Add("Rumble duration must be between 50 and 2000 ms.");
+            if (Settings.FeedbackSoundVolume < 0 || Settings.FeedbackSoundVolume > 100)
+                errors.Add("Sound volume must be between 0 and 100.");
+            if (Settings.IsSoundCustom)
+            {
+                if (string.IsNullOrWhiteSpace(Settings.FeedbackSoundPath))
+                    errors.Add("Choose a sound file, or switch the sound source to Built-in / Windows.");
+                else if (!System.IO.File.Exists(PathVariables.Expand(Settings.FeedbackSoundPath)))
+                    errors.Add("The custom screenshot sound file does not exist.");
+            }
+            try
+            {
+                System.Windows.Media.ColorConverter.ConvertFromString(Settings.FeedbackFlashColor);
+            }
+            catch
+            {
+                errors.Add("Flash colour is not valid. Use a value like #FFFFFF.");
+            }
 
             return errors.Count == 0;
         }

@@ -45,3 +45,13 @@ Requirements: Windows 10/11 and the Microsoft Visual C++ runtime (both 32-bit an
 Paths (output folder, monitor folder, custom sound) accept Windows variables such as `%USERPROFILE%`, `%APPDATA%` and Playnite variables such as `{PlayniteDir}`, `{ExtensionDir}`, `{InstallDir}`, `{InstallDirName}`, `{Name}`, `{Platform}`, `{ImagePath}`.
 
 Capture pipeline (v1.1): hotkey and gamepad only queue a request; one worker grabs the screen with a single BitBlt (like ShareX), gives feedback at once and encodes/saves in parallel, so rapid presses are never dropped. File names have millisecond resolution (`Game_yyyyMMdd_HHmmss_fff.png`) and never overwrite each other. The gamepad shortcut triggers on press by default (setting available).
+
+### Feedback options (v1.1)
+Each feedback is independent and customizable (settings page has test buttons and a reset):
+- **Sound**: built-in shutter click, Windows system sound or your own file (`.wav` 16-bit gets exact volume control, mp3/others also work), volume 0-100%.
+- **Flash**: style (border / tint / both), colour, intensity and duration. The overlay is excluded from screenshots.
+- **Rumble**: strength 0-100% and duration 50 ms - 2 s (gamepad shortcuts only).
+- Master switch to disable all feedback.
+
+### Capture options
+Capture area (game window or whole monitor), mouse cursor on/off separately for hotkey, gamepad and timed captures, PNG/JPEG, per-game subfolder, and an "Open screenshots folder" button.
