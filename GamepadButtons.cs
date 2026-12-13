@@ -23,6 +23,7 @@ namespace SharpMemories
             "misc2", "misc3", "misc4", "misc5", "misc6"
         };
 
+        public const int ButtonCount = 26;
         public const int Back = 4;
         public const int Guide = 5;
         public const int Misc1 = 15;

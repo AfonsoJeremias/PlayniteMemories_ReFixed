@@ -31,7 +31,7 @@
 ## Gamepad screenshot shortcut / 手柄截图快捷键 (new)
 
 Take on-demand screenshots with your controller while a game is running (handy for Playnite on a TV).
-Powered by SDL3 (`SDL3.dll` + `gamecontrollerdb.txt` are bundled), ideas ported from [Gamepad-Screenshot](https://github.com/AfonsoJeremias/Gamepad-Screenshot).
+Powered by SDL3 running in a separate helper process (`SharpMemoriesGamepadHelper.exe`, `SDL3.dll` and `gamecontrollerdb.txt` are bundled), ideas ported from [Gamepad-Screenshot](https://github.com/AfonsoJeremias/Gamepad-Screenshot).
 
 - **Native buttons by default**: Xbox Share, PlayStation Create/Share, Nintendo Switch Capture.
 - **Custom mapping**: *Settings → Gamepad Screenshot Shortcut → Record new combination*, then press (and release) any button or combination on the controller (e.g. L3 + R3, or the Guide/Home button). Up to 4 buttons per combo, any number of combos, all connected controllers are listened to. The shortcut fires when the buttons are released.
@@ -55,3 +55,6 @@ Each feedback is independent and customizable (settings page has test buttons an
 
 ### Capture options
 Capture area (game window or whole monitor), mouse cursor on/off separately for hotkey, gamepad and timed captures, PNG/JPEG, per-game subfolder, and an "Open screenshots folder" button.
+
+### Why a helper process?
+SDL3 is **not** loaded inside Playnite. Running it in-process (init/quit around every game) interfered with Playnite's own controller handling and left Playnite without controller input after a game closed. The plugin now starts `SharpMemoriesGamepadHelper.exe` when a game starts (or the settings page opens) and stops it afterwards; it also exits by itself if Playnite closes. Playnite's process never touches SDL.

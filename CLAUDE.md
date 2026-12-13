@@ -110,9 +110,9 @@ Note: Adjust path if using Professional or Enterprise edition:
 
 ### Gamepad Shortcut & Feedback
 
-- **Sdl3.cs** - P/Invoke wrapper over `SDL3.dll` (loads `SDL3.dll` for 64-bit or `x86\SDL3.dll` for 32-bit Playnite from the plugin folder)
+- **GamepadHelper/** - separate exe project (`SharpMemoriesGamepadHelper.exe`) that owns SDL3 (`Sdl3.cs` P/Invoke + `Program.cs`). SDL must never run inside Playnite (it broke Playnite's controller input after a game closed). Protocol: helper -> `READY|ERR|ADD id type name|DEL id|BTN id mask`, plugin -> `RUMBLE id low high ms|QUIT`
 - **GamepadButtons.cs** - SDL button names/aliases, per-brand friendly names and per-brand default screenshot button (Xbox/Switch: `misc1`, PlayStation: `back`)
-- **GamepadInputManager.cs** - ref-counted polling thread; combos fire on release; supports recording for the settings UI and rumble
+- **GamepadInputManager.cs** - ref-counted start/stop of the helper process, parses its output, combo detection (on press by default), recording for the settings UI, rumble commands
 - **PathVariables.cs** - expands %ENV% and Playnite `{Variables}` in user paths
 - **FeedbackManager.cs** - sound, click-through WPF flash overlay and rumble after on-demand captures
 - Settings: `EnableGamepad`, `GamepadUseDefaults`, `GamepadCombos`, `Feedback*`, `ImageFormat`, `JpegQuality`, `CaptureCursor`

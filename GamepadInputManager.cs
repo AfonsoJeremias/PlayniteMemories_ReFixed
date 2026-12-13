@@ -1,9 +1,11 @@
 using Playnite.SDK;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Runtime.InteropServices;
+using System.Text;
 using System.Threading;
 
 namespace SharpMemories
@@ -30,38 +32,51 @@ namespace SharpMemories
     }
 
     /// <summary>
-    /// Polls every connected controller through SDL3 on a dedicated thread and raises
-    /// <see cref="TriggerCallback"/> when a configured button/combination is pressed and
-    /// released (same "fire on release" behaviour as Gamepad-Screenshot, so a combo does
-    /// not fire repeatedly while it is held).
-    /// Start/stop is reference counted: the plugin holds a reference while a game runs and
-    /// the settings page holds one while recording a combination.
+    /// Receives controller input from SharpMemoriesGamepadHelper.exe, a separate process that owns
+    /// SDL3. SDL3 deliberately does NOT run inside Playnite: loading and shutting it down in-process
+    /// broke Playnite's own controller input after a game closed. If the helper dies or is killed,
+    /// nothing in Playnite is affected.
+    ///
+    /// Combos fire as soon as the buttons go down (default) or when released. Start/stop is
+    /// reference counted: the plugin holds a reference while a game runs and the settings page
+    /// holds one while it is open.
     /// </summary>
     public class GamepadInputManager : IDisposable
     {
         private static readonly ILogger logger = LogManager.GetLogger();
 
+        private const string HelperFileName = "SharpMemoriesGamepadHelper.exe";
+        private const int MaxRestarts = 5;
+
         private class Pad
         {
             public uint Id;
-            public IntPtr Handle;
             public string Name;
             public GamepadBrand Brand;
-            public bool[] Down = new bool[Sdl3.BUTTON_COUNT];
+            public bool[] Down = new bool[GamepadButtons.ButtonCount];
             public HashSet<string> ActiveCombos = new HashSet<string>();
         }
 
         private readonly object stateLock = new object();
+        private readonly object writeLock = new object();
         private readonly Dictionary<uint, Pad> pads = new Dictionary<uint, Pad>();
-        private readonly HashSet<string> genericMappingApplied = new HashSet<string>();
-        private Thread thread;
-        private volatile bool running;
+
+        private Process helper;
+        private Thread reader;
         private int refCount;
+        private volatile bool wanted;
+        private int restarts;
 
         // Recording state (settings UI)
         private Action<RecordingInfo> recordComplete;
         private Action<RecordingInfo> recordProgress;
         private readonly List<int> recordedButtons = new List<int>();
+
+        public static string PluginDirectory =>
+            Path.GetDirectoryName(typeof(GamepadInputManager).Assembly.Location);
+
+        /// <summary>Human readable reason why controller input is not available.</summary>
+        public static string LoadError { get; private set; }
 
         /// <summary>Returns the combinations that should fire for a controller family.</summary>
         public Func<GamepadBrand, IEnumerable<int[]>> ComboProvider { get; set; }
@@ -69,13 +84,35 @@ namespace SharpMemories
         /// <summary>true = fire when the buttons go down (fastest); false = fire when released.</summary>
         public Func<bool> TriggerOnPress { get; set; }
 
-        /// <summary>Invoked on the polling thread; must return quickly (it only enqueues a capture).</summary>
+        /// <summary>Invoked on the reader thread; must return quickly (it only enqueues a capture).</summary>
         public Action<GamepadTrigger> TriggerCallback { get; set; }
 
-        public bool IsAvailable => Sdl3.EnsureLoaded();
-
-        /// <summary>Raised (on the polling thread) when a controller is connected or removed.</summary>
+        /// <summary>Raised (on the reader thread) when a controller is connected or removed.</summary>
         public event Action PadsChanged;
+
+        public bool IsAvailable
+        {
+            get
+            {
+                var dir = PluginDirectory;
+                if (!File.Exists(Path.Combine(dir, HelperFileName)))
+                {
+                    LoadError = $"{HelperFileName} not found in the plugin folder ({dir})";
+                    return false;
+                }
+
+                var sdl = Environment.Is64BitOperatingSystem
+                    ? Path.Combine(dir, "SDL3.dll")
+                    : Path.Combine(dir, "x86", "SDL3.dll");
+                if (!File.Exists(sdl))
+                {
+                    LoadError = "SDL3.dll not found: " + sdl;
+                    return false;
+                }
+
+                return true;
+            }
+        }
 
         public List<GamepadInfo> GetPads()
         {
@@ -87,12 +124,19 @@ namespace SharpMemories
             }
         }
 
+        #region Reference counting
+
         public void Acquire()
         {
             lock (stateLock)
             {
                 refCount++;
-                if (refCount == 1) StartThread();
+                if (refCount == 1)
+                {
+                    wanted = true;
+                    restarts = 0;
+                    StartHelper();
+                }
             }
         }
 
@@ -102,7 +146,7 @@ namespace SharpMemories
             {
                 if (refCount == 0) return;
                 refCount--;
-                if (refCount == 0) StopThread();
+                if (refCount == 0) StopHelper();
             }
         }
 
@@ -111,9 +155,13 @@ namespace SharpMemories
             lock (stateLock)
             {
                 refCount = 0;
-                StopThread();
+                StopHelper();
             }
         }
+
+        #endregion
+
+        #region Recording
 
         public void StartRecording(Action<RecordingInfo> onComplete, Action<RecordingInfo> onProgress)
         {
@@ -135,193 +183,212 @@ namespace SharpMemories
             }
         }
 
-        private void StartThread()
+        #endregion
+
+        #region Helper process
+
+        private void StartHelper()
         {
             if (!IsAvailable) return;
-            if (thread != null && thread.IsAlive) return;
+            if (helper != null && !helper.HasExited) return;
 
-            running = true;
-            thread = new Thread(PollLoop) { IsBackground = true, Name = "SharpMemories-Gamepad" };
-            thread.Start();
-        }
-
-        private void StopThread()
-        {
-            running = false;
-            var t = thread;
-            thread = null;
-            try { t?.Join(2000); } catch { }
-        }
-
-        private void PollLoop()
-        {
-            var eventBuffer = Marshal.AllocHGlobal(128); // sizeof(SDL_Event)
-            bool sdlStarted = false;
             try
             {
-                Sdl3.SDL_SetHint(Sdl3.Utf8("SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS"), Sdl3.Utf8("1"));
-                sdlStarted = Sdl3.SDL_Init(Sdl3.INIT_GAMEPAD);
-                if (!sdlStarted)
+                var psi = new ProcessStartInfo(
+                    Path.Combine(PluginDirectory, HelperFileName),
+                    Process.GetCurrentProcess().Id.ToString(CultureInfo.InvariantCulture) + " \"" + PluginDirectory + "\"")
                 {
-                    logger.Error($"SDL_Init failed: {Sdl3.LastError()}");
-                    return;
-                }
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    RedirectStandardInput = true,
+                    RedirectStandardOutput = true,
+                    StandardOutputEncoding = new UTF8Encoding(false),
+                    WorkingDirectory = PluginDirectory
+                };
 
-                var dbPath = Path.Combine(Sdl3.PluginDirectory, "gamecontrollerdb.txt");
-                if (File.Exists(dbPath))
+                var proc = Process.Start(psi);
+                helper = proc;
+                logger.Info($"Gamepad helper started (pid {proc.Id})");
+
+                reader = new Thread(() => ReadLoop(proc)) { IsBackground = true, Name = "SharpMemories-GamepadReader" };
+                reader.Start();
+            }
+            catch (Exception e)
+            {
+                LoadError = "Could not start the gamepad helper: " + e.Message;
+                logger.Error(e, "Could not start the gamepad helper");
+                helper = null;
+            }
+        }
+
+        private void StopHelper()
+        {
+            wanted = false;
+            var proc = helper;
+            helper = null;
+            if (proc == null) return;
+
+            try
+            {
+                Send(proc, "QUIT");
+                if (!proc.WaitForExit(1500))
                 {
-                    int count = Sdl3.SDL_AddGamepadMappingsFromFile(Sdl3.Utf8(dbPath));
-                    logger.Info($"Loaded {count} controller mappings from gamecontrollerdb.txt");
-                }
-
-                logger.Info("Gamepad listener started");
-                SyncPads();
-                var lastSync = DateTime.UtcNow;
-
-                while (running)
-                {
-                    bool needSync = false;
-                    while (Sdl3.SDL_PollEvent(eventBuffer))
-                    {
-                        uint type = (uint)Marshal.ReadInt32(eventBuffer);
-                        if (type == Sdl3.EVENT_GAMEPAD_ADDED || type == Sdl3.EVENT_GAMEPAD_REMOVED)
-                            needSync = true;
-                    }
-
-                    if (needSync || (DateTime.UtcNow - lastSync).TotalSeconds > 3)
-                    {
-                        SyncPads();
-                        lastSync = DateTime.UtcNow;
-                    }
-
-                    Pad[] snapshot;
-                    lock (pads) snapshot = pads.Values.ToArray();
-                    foreach (var pad in snapshot)
-                    {
-                        try { UpdatePad(pad); }
-                        catch (Exception e) { logger.Error(e, "Error updating gamepad state"); }
-                    }
-
-                    Thread.Sleep(4);
+                    proc.Kill();
                 }
             }
             catch (Exception e)
             {
-                logger.Error(e, "Gamepad polling loop failed");
+                logger.Debug($"Error stopping gamepad helper: {e.Message}");
             }
             finally
             {
-                lock (pads)
-                {
-                    foreach (var pad in pads.Values)
-                    {
-                        try { Sdl3.SDL_CloseGamepad(pad.Handle); } catch { }
-                    }
-                    pads.Clear();
-                }
-                if (sdlStarted)
-                {
-                    try { Sdl3.SDL_Quit(); } catch { }
-                }
-                Marshal.FreeHGlobal(eventBuffer);
-                logger.Info("Gamepad listener stopped");
+                try { proc.Dispose(); } catch { }
             }
+
+            ClearPads();
+            logger.Info("Gamepad helper stopped");
         }
 
-        private void SyncPads()
+        private void ClearPads()
         {
-            IntPtr list = Sdl3.SDL_GetGamepads(out int count);
-            var present = new HashSet<uint>();
-            if (list != IntPtr.Zero)
-            {
-                for (int i = 0; i < count; i++)
-                    present.Add((uint)Marshal.ReadInt32(list, i * 4));
-                Sdl3.SDL_free(list);
-            }
-
-            bool changed = false;
+            bool had;
             lock (pads)
             {
-                foreach (var id in pads.Keys.ToList())
-                {
-                    if (!present.Contains(id))
-                    {
-                        changed = true;
-                        logger.Info($"Gamepad disconnected: {pads[id].Name}");
-                        try { Sdl3.SDL_CloseGamepad(pads[id].Handle); } catch { }
-                        pads.Remove(id);
-                    }
-                }
-
-                foreach (var id in present)
-                {
-                    if (pads.ContainsKey(id)) continue;
-
-                    int type = Sdl3.SDL_GetGamepadTypeForID(id);
-                    if (type == Sdl3.GAMEPAD_TYPE_UNKNOWN)
-                    {
-                        ApplyGenericMapping(id);
-                    }
-
-                    IntPtr handle = Sdl3.SDL_OpenGamepad(id);
-                    if (handle == IntPtr.Zero)
-                    {
-                        logger.Warn($"Could not open gamepad {id}: {Sdl3.LastError()}");
-                        continue;
-                    }
-
-                    var pad = new Pad
-                    {
-                        Id = id,
-                        Handle = handle,
-                        Name = Sdl3.PtrToUtf8(Sdl3.SDL_GetGamepadName(handle)) ?? "Gamepad",
-                        Brand = GamepadButtons.BrandFromType(type)
-                    };
-                    pads[id] = pad;
-                    changed = true;
-                    logger.Info($"Gamepad connected: {pad.Name} (family: {pad.Brand})");
-                }
+                had = pads.Count > 0;
+                pads.Clear();
             }
-
-            if (changed)
-            {
-                try { PadsChanged?.Invoke(); }
-                catch (Exception e) { logger.Error(e, "Error in PadsChanged handler"); }
-            }
+            if (had) RaisePadsChanged();
         }
 
-        /// <summary>
-        /// Same fallback as Gamepad-Screenshot: controllers SDL cannot classify get a generic
-        /// layout that also exposes Guide (b10) and Share (b11).
-        /// </summary>
-        private void ApplyGenericMapping(uint id)
+        private void RaisePadsChanged()
+        {
+            try { PadsChanged?.Invoke(); }
+            catch (Exception e) { logger.Error(e, "Error in PadsChanged handler"); }
+        }
+
+        private void Send(Process proc, string line)
         {
             try
             {
-                var buf = new byte[64];
-                Sdl3.SDL_GUIDToString(Sdl3.SDL_GetJoystickGUIDForID(id), buf, buf.Length);
-                int len = Array.IndexOf(buf, (byte)0);
-                var guid = System.Text.Encoding.ASCII.GetString(buf, 0, len < 0 ? buf.Length : len);
-                if (string.IsNullOrEmpty(guid) || !genericMappingApplied.Add(guid)) return;
-
-                var mapping = guid + ",Generic Controller,platform:Windows," +
-                    "a:b0,b:b1,x:b2,y:b3,back:b6,guide:b10,start:b7,leftstick:b8,rightstick:b9," +
-                    "leftshoulder:b4,rightshoulder:b5,dpup:h0.1,dpdown:h0.4,dpleft:h0.8,dpright:h0.2," +
-                    "leftx:a0,lefty:a1,rightx:a2,righty:a3,lefttrigger:a4,righttrigger:a5,misc1:b11,";
-                Sdl3.SDL_AddGamepadMapping(Sdl3.Utf8(mapping));
-                logger.Info($"Applied generic mapping for unknown controller {guid}");
+                lock (writeLock)
+                {
+                    if (proc == null || proc.HasExited) return;
+                    proc.StandardInput.WriteLine(line);
+                    proc.StandardInput.Flush();
+                }
             }
-            catch (Exception e)
+            catch
             {
-                logger.Error(e, "Failed to apply generic controller mapping");
+                // the helper is gone; ReadLoop handles the restart
             }
         }
 
+        private void ReadLoop(Process proc)
+        {
+            try
+            {
+                string line;
+                while ((line = proc.StandardOutput.ReadLine()) != null)
+                {
+                    try { HandleLine(line); }
+                    catch (Exception e) { logger.Error(e, $"Error handling helper line '{line}'"); }
+                }
+            }
+            catch (Exception e)
+            {
+                logger.Debug($"Gamepad reader ended: {e.Message}");
+            }
+
+            // Output closed: the helper exited
+            ClearPads();
+            if (!wanted || !ReferenceEquals(helper, proc)) return;
+
+            if (restarts >= MaxRestarts)
+            {
+                LoadError = "The gamepad helper keeps stopping (see the Playnite log).";
+                logger.Warn(LoadError);
+                return;
+            }
+
+            restarts++;
+            logger.Warn($"Gamepad helper exited unexpectedly; restarting ({restarts}/{MaxRestarts})");
+            Thread.Sleep(1500);
+            lock (stateLock)
+            {
+                if (wanted && refCount > 0 && ReferenceEquals(helper, proc))
+                {
+                    helper = null;
+                    StartHelper();
+                }
+            }
+        }
+
+        private void HandleLine(string line)
+        {
+            if (string.IsNullOrEmpty(line)) return;
+
+            if (line == "READY")
+            {
+                logger.Info("Gamepad helper ready");
+                return;
+            }
+
+            if (line.StartsWith("ERR ", StringComparison.Ordinal))
+            {
+                LoadError = line.Substring(4);
+                logger.Warn($"Gamepad helper error: {LoadError}");
+                return;
+            }
+
+            var parts = line.Split(new[] { ' ' }, 4);
+
+            if (parts[0] == "ADD" && parts.Length >= 3 &&
+                uint.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out uint addId) &&
+                int.TryParse(parts[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out int type))
+            {
+                var pad = new Pad
+                {
+                    Id = addId,
+                    Name = parts.Length >= 4 ? parts[3] : "Gamepad",
+                    Brand = GamepadButtons.BrandFromType(type)
+                };
+                lock (pads) pads[addId] = pad;
+                logger.Info($"Gamepad connected: {pad.Name} (family: {pad.Brand})");
+                RaisePadsChanged();
+            }
+            else if (parts[0] == "DEL" && parts.Length >= 2 &&
+                     uint.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out uint delId))
+            {
+                string name = null;
+                lock (pads)
+                {
+                    if (pads.TryGetValue(delId, out var p)) name = p.Name;
+                    pads.Remove(delId);
+                }
+                logger.Info($"Gamepad disconnected: {name}");
+                RaisePadsChanged();
+            }
+            else if (parts[0] == "BTN" && parts.Length >= 3 &&
+                     uint.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out uint btnId) &&
+                     uint.TryParse(parts[2], NumberStyles.None, CultureInfo.InvariantCulture, out uint mask))
+            {
+                Pad pad;
+                lock (pads) pads.TryGetValue(btnId, out pad);
+                if (pad == null) return;
+
+                for (int b = 0; b < GamepadButtons.ButtonCount; b++)
+                    pad.Down[b] = (mask & (1u << b)) != 0;
+
+                UpdatePad(pad);
+            }
+        }
+
+        #endregion
+
+        #region Combo detection
+
         private void UpdatePad(Pad pad)
         {
-            for (int b = 0; b < Sdl3.BUTTON_COUNT; b++)
-                pad.Down[b] = Sdl3.SDL_GetGamepadButton(pad.Handle, b);
-
             Action<RecordingInfo> recComplete;
             Action<RecordingInfo> recProgress;
             int[] recordedSnapshot = null;
@@ -336,7 +403,7 @@ namespace SharpMemories
                 {
                     bool anyDown = false;
                     bool added = false;
-                    for (int b = 0; b < Sdl3.BUTTON_COUNT; b++)
+                    for (int b = 0; b < GamepadButtons.ButtonCount; b++)
                     {
                         if (!pad.Down[b]) continue;
                         anyDown = true;
@@ -429,41 +496,23 @@ namespace SharpMemories
             }
         }
 
+        #endregion
+
+        #region Rumble
+
         public void Rumble(uint padId, ushort low, ushort high, uint durationMs)
         {
-            try
-            {
-                lock (pads)
-                {
-                    if (pads.TryGetValue(padId, out var pad))
-                        Sdl3.SDL_RumbleGamepad(pad.Handle, low, high, durationMs);
-                }
-            }
-            catch (Exception e)
-            {
-                logger.Debug($"Rumble failed: {e.Message}");
-            }
+            Send(helper, $"RUMBLE {padId} {low} {high} {durationMs}");
         }
 
         public int RumbleAll(ushort low, ushort high, uint durationMs)
         {
-            int count = 0;
-            try
-            {
-                lock (pads)
-                {
-                    foreach (var pad in pads.Values)
-                    {
-                        if (Sdl3.SDL_RumbleGamepad(pad.Handle, low, high, durationMs)) count++;
-                    }
-                }
-            }
-            catch (Exception e)
-            {
-                logger.Debug($"Rumble failed: {e.Message}");
-            }
-            return count;
+            var list = GetPads();
+            foreach (var p in list) Rumble(p.Id, low, high, durationMs);
+            return list.Count;
         }
+
+        #endregion
 
         public void Dispose()
         {

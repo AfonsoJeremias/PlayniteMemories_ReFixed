@@ -314,7 +314,7 @@ namespace SharpMemories
             {
                 if (GamepadManager == null || !GamepadManager.IsAvailable)
                 {
-                    ConnectedControllersText = "Gamepad support is unavailable: " + (Sdl3.LoadError ?? "unknown error") + " (see the Playnite log).";
+                    ConnectedControllersText = "Gamepad support is unavailable: " + (GamepadInputManager.LoadError ?? "unknown error") + " (see the Playnite log).";
                     return;
                 }
 
@@ -365,7 +365,7 @@ namespace SharpMemories
 
             if (GamepadManager == null || !GamepadManager.IsAvailable)
             {
-                GamepadStatus = "Gamepad support is unavailable: " + (Sdl3.LoadError ?? "unknown error") + " (see the Playnite log).";
+                GamepadStatus = "Gamepad support is unavailable: " + (GamepadInputManager.LoadError ?? "unknown error") + " (see the Playnite log).";
                 return;
             }
 

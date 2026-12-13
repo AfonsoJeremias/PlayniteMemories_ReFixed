@@ -59,7 +59,6 @@
     <Compile Include="KeyboardHookManager.cs" />
     <Compile Include="PathVariables.cs" />
     <Compile Include="ScreenCapture.cs" />
-    <Compile Include="Sdl3.cs" />
     <Compile Include="SoundBuilder.cs" />
     <Compile Include="ScreenshotCaptureManager.cs" />
     <Compile Include="SharpMemories.cs" />
@@ -75,7 +74,7 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
     <None Include="packages.config" />
-    <!-- Native SDL3 (x64 in the root, x86 in x86\) + community controller database, loaded at runtime by Sdl3.cs -->
+    <!-- Native SDL3 (x64 in the root, x86 in x86\) + community controller database, loaded by SharpMemoriesGamepadHelper.exe (separate process) -->
     <None Include="SDL3.dll">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>

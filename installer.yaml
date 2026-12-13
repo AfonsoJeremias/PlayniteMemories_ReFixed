@@ -13,7 +13,8 @@ Packages:
       - "New: fast capture pipeline - rapid presses are never lost, unique millisecond file names, flash never appears in screenshots"
       - "New: connected-controller list and clearer prompts when recording gamepad combinations, scrollable settings page, open-screenshots-folder button"
       - "New: paths accept Windows variables (%USERPROFILE%, ...) and Playnite variables ({InstallDir}, {PlayniteDir}, ...)"
-      - "Fixed: 32-bit Playnite support (bundled x86 SDL3.dll) and a crash after using the hotkey"
+      - "Fixed: Playnite losing controller input after a game closed - SDL3 now runs in a separate helper process (SharpMemoriesGamepadHelper.exe) instead of inside Playnite"
+      - "Fixed: crash after using the hotkey on 32-bit Playnite"
       - "New: GitHub Actions workflow that builds and packages the .pext"
       - "Changed: disabling automatic screenshots no longer disables the keyboard hotkey and the gamepad shortcut"
   - Version: 1.0.1

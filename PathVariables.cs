@@ -38,7 +38,7 @@ namespace SharpMemories
                         result = result.Replace("{PlayniteDir}", Api.Paths.ApplicationPath);
                     }
 
-                    result = result.Replace("{ExtensionDir}", Sdl3.PluginDirectory ?? string.Empty);
+                    result = result.Replace("{ExtensionDir}", GamepadInputManager.PluginDirectory ?? string.Empty);
                 }
             }
             catch (Exception e)
