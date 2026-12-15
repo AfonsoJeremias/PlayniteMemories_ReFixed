@@ -17,7 +17,7 @@ namespace SharpMemories
     /// Confirms an on-demand screenshot: sound (with volume), screen flash (colour, intensity,
     /// style, duration) and controller rumble (strength, duration). Everything is optional.
     /// </summary>
-    public class FeedbackManager : IDisposable
+    public class FeedbackManager : IDisposable, IRecordingFeedback
     {
         private static readonly ILogger logger = LogManager.GetLogger();
 
@@ -55,6 +55,63 @@ namespace SharpMemories
         /// <param name="processId">Game process, used to flash on the monitor the game is on.</param>
         public void Notify(uint? padId, int processId)
         {
+            NotifyCore(padId, processId, null);
+        }
+
+        /// <summary>Recording cue: start flash colour (default red) or stop flash colour (default green).</summary>
+        public void NotifyRecording(bool started, uint? padId, int processId)
+        {
+            var s = settings?.Settings;
+            if (s == null) return;
+            NotifyCore(padId, processId, started ? s.RecordFlashStartColor : s.RecordFlashStopColor);
+        }
+
+        public void TestRecordingCue(bool started)
+        {
+            var s = settings?.Settings;
+            if (s == null) return;
+            Safe(() => Flash(s, ScreenCapture.GetForegroundMonitorBounds(), started ? s.RecordFlashStartColor : s.RecordFlashStopColor));
+        }
+
+        /// <summary>true when Windows keeps the flash window out of screen captures (Windows 10 2004+).</summary>
+        public bool FlashExcludedFromCapture => flashWindow != null && affinityOk;
+
+        public int StartFlashGuardMs
+        {
+            get
+            {
+                var s = settings?.Settings;
+                if (s == null || !s.FeedbackEnabled || !s.FeedbackFlash || FlashExcludedFromCapture) return 0;
+                return Clamp(s.FeedbackFlashMs, 100, 2000) + 150;
+            }
+        }
+
+        public bool StopFeedbackAfterFinalize
+        {
+            get
+            {
+                var s = settings?.Settings;
+                return s != null && s.FeedbackEnabled && s.FeedbackFlash && !FlashExcludedFromCapture;
+            }
+        }
+
+        /// <summary>Creates the (hidden) flash window ahead of time so its capture exclusion is known.</summary>
+        public void Warmup()
+        {
+            try
+            {
+                var dispatcher = Application.Current?.Dispatcher;
+                dispatcher?.BeginInvoke(new Action(() =>
+                {
+                    try { if (flashWindow == null) CreateFlashWindow(); }
+                    catch (Exception e) { logger.Error(e, "Could not prepare the flash window"); }
+                }), DispatcherPriority.Background);
+            }
+            catch { }
+        }
+
+        private void NotifyCore(uint? padId, int processId, string flashColorOverride)
+        {
             try
             {
                 var s = settings?.Settings;
@@ -62,7 +119,7 @@ namespace SharpMemories
 
                 if (s.FeedbackSound) Safe(() => PlaySound(s));
                 if (s.FeedbackRumble && padId.HasValue) Safe(() => Rumble(padId.Value, s));
-                if (s.FeedbackFlash) Safe(() => Flash(s, GetTargetScreenBounds(processId)));
+                if (s.FeedbackFlash) Safe(() => Flash(s, GetTargetScreenBounds(processId), flashColorOverride));
             }
             catch (Exception e)
             {
@@ -72,7 +129,7 @@ namespace SharpMemories
 
         // Test buttons in the settings page: ignore the on/off toggles, use the current values.
         public void TestSound() => Safe(() => PlaySound(settings.Settings));
-        public void TestFlash() => Safe(() => Flash(settings.Settings, ScreenCapture.GetForegroundMonitorBounds()));
+        public void TestFlash() => Safe(() => Flash(settings.Settings, ScreenCapture.GetForegroundMonitorBounds(), null));
 
         /// <returns>Number of controllers that rumbled.</returns>
         public int TestRumble()
@@ -218,13 +275,13 @@ namespace SharpMemories
             return ScreenCapture.GetForegroundMonitorBounds();
         }
 
-        private void Flash(SharpMemoriesSettings s, System.Drawing.Rectangle bounds)
+        private void Flash(SharpMemoriesSettings s, System.Drawing.Rectangle bounds, string colorOverride)
         {
             var dispatcher = Application.Current?.Dispatcher;
             if (dispatcher == null) return;
 
             // Snapshot the values now; the UI thread applies them
-            string colorText = s.FeedbackFlashColor;
+            string colorText = colorOverride ?? s.FeedbackFlashColor;
             string style = (s.FeedbackFlashStyle ?? "both").ToLowerInvariant();
             double peak = Clamp(s.FeedbackFlashIntensity, 5, 100) / 100.0;
             int durationMs = Clamp(s.FeedbackFlashMs, 100, 2000);
@@ -278,6 +335,11 @@ namespace SharpMemories
 
             flashWindow = win;
             win.Show();
+
+            // Keep it hidden until a flash is needed: a window parked over a fullscreen game is not free
+            SetWindowPos(flashHwnd, IntPtr.Zero, 0, 0, 0, 0,
+                SWP_HIDEWINDOW | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+            flashShown = false;
         }
 
         private void ShowFlashWindow(System.Drawing.Rectangle bounds, string colorText, string style, double peak, int durationMs)

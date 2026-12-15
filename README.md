@@ -1,33 +1,3 @@
-<img width="961" height="2866" alt="image" src="https://github.com/user-attachments/assets/d3431753-3744-44eb-a918-c59e25722299" />
-
-
-
-基于John Wuller的[SharpMemories](https://github.com/2br-2b/PlayniteMemories)：
-- 进行了字符串本地化
-- 可自定义重命名（可用变量: {{game}} 游戏名, {{date}} 日期, {{time}} 时间, {{datetime}} 日期时间, {{original}} 原名）
-<img width="749" height="298" alt="image" src="https://github.com/user-attachments/assets/1ad255e4-430b-4c03-b540-ebcf4870c367" />
-
-- 可选调用API刷新[screenshotsvisualizer_Fixed](https://github.com/ERROR0cai/screenshotsvisualizer_Fixed)
-<img width="941" height="53" alt="image" src="https://github.com/user-attachments/assets/236b3a39-de3a-478d-9aa9-2ae791375d33" />
-
-- 加入截图黑白名单模式
-<img width="997" height="763" alt="image" src="https://github.com/user-attachments/assets/852ca297-8992-4d4c-ab59-878c33f2640b" />
-
-- 加入通知功能及其黑白名单模式
-<img width="664" height="948" alt="image" src="https://github.com/user-attachments/assets/720b44a9-c4dc-43c8-8736-cbc0bc1afa53" />
-
-
-- 加入测试功能（当间隔设置为0时，每10秒自动截图1次）
-<img width="546" height="57" alt="image" src="https://github.com/user-attachments/assets/0e851d25-d924-40f4-9d2b-b237b9ebaae1" />
-
-- 修复当电脑锁屏息屏时继续截图的bug，可自由选择当游戏在后台时是否继续自动截图（默认禁用）
-<img width="448" height="131" alt="image" src="https://github.com/user-attachments/assets/2f44a56c-4cec-4c80-bb9d-0ec34805750f" />
-
----
-虽然[SharpMemories](https://github.com/2br-2b/PlayniteMemories)原版貌似也有调用API刷新，但是我测试下了没效果，好像是[ScreenshotsVisualizer](https://github.com/Lacro59/playnite-screenshotsvisualizer-plugin)不支持（大概）。由于[ScreenshotsVisualizer](https://github.com/Lacro59/playnite-screenshotsvisualizer-plugin)插件默认关闭游戏后自动刷新，并不是截图后立刻刷新，所以我在[ScreenshotsVisualizer](https://github.com/Lacro59/playnite-screenshotsvisualizer-plugin)原版基础上加入了API变成[screenshotsvisualizer_Fixed](https://github.com/ERROR0cai/screenshotsvisualizer_Fixed)，顺便对[SharpMemories](https://github.com/2br-2b/PlayniteMemories)修改了API调用变成[PlayniteMemories_Fixed](https://github.com/ERROR0cai/PlayniteMemories_Fixed)（本插件）
-
-
----
 ## Gamepad screenshot shortcut / 手柄截图快捷键 (new)
 
 Take on-demand screenshots with your controller while a game is running (handy for Playnite on a TV).
@@ -44,9 +14,9 @@ Requirements: Windows 10/11 and the Microsoft Visual C++ runtime (both 32-bit an
 
 Paths (output folder, monitor folder, custom sound) accept Windows variables such as `%USERPROFILE%`, `%APPDATA%` and Playnite variables such as `{PlayniteDir}`, `{ExtensionDir}`, `{InstallDir}`, `{InstallDirName}`, `{Name}`, `{Platform}`, `{ImagePath}`.
 
-Capture pipeline (v1.1): hotkey and gamepad only queue a request; one worker grabs the screen with a single BitBlt (like ShareX), gives feedback at once and encodes/saves in parallel, so rapid presses are never dropped. File names have millisecond resolution (`Game_yyyyMMdd_HHmmss_fff.png`) and never overwrite each other. The gamepad shortcut triggers on press by default (setting available).
+Capture pipeline (v1.2): hotkey and gamepad only queue a request; one worker grabs the screen with a single BitBlt (like ShareX), gives feedback at once and encodes/saves in parallel, so rapid presses are never dropped. File names have millisecond resolution (`Game_yyyyMMdd_HHmmss_fff.png`) and never overwrite each other. The gamepad shortcut triggers on press by default (setting available).
 
-### Feedback options (v1.1)
+### Feedback options (v1.2)
 Each feedback is independent and customizable (settings page has test buttons and a reset):
 - **Sound**: built-in shutter click, Windows system sound or your own file (`.wav` 16-bit gets exact volume control, mp3/others also work), volume 0-100%.
 - **Flash**: style (border / tint / both), colour, intensity and duration. The overlay is excluded from screenshots.
@@ -58,3 +28,21 @@ Capture area (game window or whole monitor), mouse cursor on/off separately for 
 
 ### Why a helper process?
 SDL3 is **not** loaded inside Playnite. Running it in-process (init/quit around every game) interfered with Playnite's own controller handling and left Playnite without controller input after a game closed. The plugin now starts `SharpMemoriesGamepadHelper.exe` when a game starts (or the settings page opens) and stops it afterwards; it also exits by itself if Playnite closes. Playnite's process never touches SDL.
+
+## Video recording (v1.2)
+
+Record your game with a hotkey or from the controller. Everything heavy runs outside Playnite, in `SharpMemoriesRecorder.exe` (low priority), which drives FFmpeg:
+
+- **Capture**: Windows Desktop Duplication (`ddagrab`), frames stay on the GPU.
+- **Encoding**: NVIDIA NVENC, AMD AMF or Intel Quick Sync (H.264); CPU x264 only as a fallback. "Automatic" picks the lightest one that really works on your PC (tested with a real encode).
+- **Audio**: the system audio (what you hear) captured with WASAPI loopback, encoded as AAC. Audio and video share one clock so they stay in sync.
+- **Quality presets** (based on YouTube/OBS recommendations): Low 30 fps 6 Mbps, Standard 60 fps 12 Mbps (default), High 60 fps 20 Mbps (all at 1080p, scaled by resolution), or Custom. AAC 160 kbps by default.
+- **Crash-safe files**: fragmented MP4 (or MKV), so a crash or a power cut still leaves a playable file.
+- **Start/stop**: dedicated hotkey (toggle, default F10) and, on the controller, the native capture button **held** for 2 s (configurable 0.5 - 10 s). A tap is still a screenshot, and no screenshot is taken while you hold.
+- **Feedback**: a flash in a primary colour (red) when recording starts and a secondary colour (green) when it ends, plus the usual sound/rumble. The colours are configurable.
+- **Safety**: stops by itself when the game closes, at a maximum length, or when the disk is nearly full; timed screenshots pause while recording.
+- **FFmpeg** is not bundled (about 90 MB). Use *Download FFmpeg* in the settings (pinned release, SHA-256 verified) or point to your own `ffmpeg.exe`. *Record 5 seconds now* checks picture and sound, and `recording.log` shows the exact FFmpeg command.
+
+Tips for the best performance: keep the encoder on Automatic (a GPU encoder), keep the resolution at "same as the monitor", keep the low-priority option on, and use Low/Standard if the GPU is already at 100 % in the game.
+
+Also from the ERROR0cai fork: file name template, Playnite notifications, timed screenshots only when the game is in the foreground and never on a locked PC, and a 10-second test mode.

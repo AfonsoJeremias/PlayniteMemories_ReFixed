@@ -4,6 +4,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:local="clr-namespace:SharpMemories"
+             xmlns:sys="clr-namespace:System;assembly=mscorlib"
              mc:Ignorable="d"
              d:DesignHeight="400" d:DesignWidth="600">
     <UserControl.Resources>
@@ -101,7 +102,7 @@
             </ItemsControl>
 
             <StackPanel Orientation="Horizontal" Margin="20,8,0,0">
-                <Button Content="{Binding GamepadRecordButtonText}" Command="{Binding ToggleGamepadRecordingCommand}" Padding="10,4" MinWidth="170"/>
+                <Button Content="{Binding GamepadRecordButtonText}" Command="{Binding ToggleGamepadRecordingCommand}" CommandParameter="shot" Padding="10,4" MinWidth="170"/>
             </StackPanel>
             <TextBlock Text="{Binding GamepadStatus}" TextWrapping="Wrap" Margin="20,6,0,0"/>
 
@@ -112,6 +113,38 @@
             </StackPanel>
             <TextBlock Margin="20,6,0,0" Opacity="0.7" TextWrapping="Wrap"
                        Text="Button names: a, b, x, y, back, guide, start, leftstick, rightstick, leftshoulder, rightshoulder, dpup, dpdown, dpleft, dpright, misc1 (Xbox Share / Switch Capture), paddle1-4, touchpad. The Xbox / PS / Home button is 'guide'. Combinations of up to 4 buttons are supported. Analog triggers are not supported."/>
+
+            <!-- Hold to record -->
+            <TextBlock Text="Hold to record video" FontWeight="SemiBold" Margin="0,16,0,2"/>
+            <TextBlock Opacity="0.7" TextWrapping="Wrap" Margin="20,0,0,6"
+                       Text="Tap the capture button for a screenshot, hold it to start or stop a video. While you hold, no screenshot is taken - it is only taken if you release before the time below."/>
+            <CheckBox Content="Enable hold-to-record on the controller" IsChecked="{Binding Settings.GamepadRecordEnabled}" Margin="20,0,0,0"/>
+            <StackPanel IsEnabled="{Binding Settings.GamepadRecordEnabled}" Margin="20,4,0,0">
+                <CheckBox Content="Use the controller's native capture button (Xbox Share / PS Create / Switch Capture)" IsChecked="{Binding Settings.GamepadRecordUseDefaults}"/>
+                <StackPanel Orientation="Horizontal" Margin="0,6,0,2">
+                    <TextBlock Text="Hold for:" Width="90" VerticalAlignment="Center"/>
+                    <Slider x:Name="RecordHoldSlider" Width="220" Minimum="0.5" Maximum="10" SmallChange="0.1" LargeChange="0.5"
+                            TickFrequency="0.1" IsSnapToTickEnabled="True" VerticalAlignment="Center"
+                            Value="{Binding Settings.GamepadRecordHoldSeconds, Mode=TwoWay}"/>
+                    <TextBlock Text="{Binding Value, ElementName=RecordHoldSlider, StringFormat={}{0:0.0} s}" Width="55" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                </StackPanel>
+                <TextBlock Text="Extra hold combinations (hold them to start/stop recording):" Margin="0,6,0,2"/>
+                <ItemsControl ItemsSource="{Binding Settings.GamepadRecordCombos}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <StackPanel Orientation="Horizontal" Margin="0,2">
+                                <TextBlock Text="{Binding Converter={StaticResource ComboDisplay}}" VerticalAlignment="Center" MinWidth="200" FontWeight="SemiBold"/>
+                                <TextBlock Text="{Binding StringFormat='({0})'}" VerticalAlignment="Center" MinWidth="170" Opacity="0.55" FontFamily="Consolas"/>
+                                <Button Content="Remove" Padding="8,2" Margin="8,0,0,0"
+                                        Command="{Binding DataContext.RemoveGamepadRecordComboCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                        CommandParameter="{Binding}"/>
+                            </StackPanel>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <Button Content="{Binding GamepadVideoRecordButtonText}" Command="{Binding ToggleGamepadRecordingCommand}" CommandParameter="video"
+                        HorizontalAlignment="Left" Padding="10,4" MinWidth="170" Margin="0,4,0,0"/>
+            </StackPanel>
         </StackPanel>
 
         <Separator Margin="0,12,0,12"/>
@@ -216,6 +249,180 @@
 
         <Separator Margin="0,12,0,12"/>
 
+        <!-- Video recording -->
+        <TextBlock Text="Video Recording" FontWeight="Bold" Margin="0,0,0,6"/>
+        <CheckBox Content="Enable video recording" IsChecked="{Binding Settings.EnableRecording}"/>
+        <TextBlock Opacity="0.7" TextWrapping="Wrap" Margin="20,2,0,6"
+                   Text="Recording runs in a separate low-priority process using FFmpeg with GPU screen capture and your graphics card's video encoder (NVIDIA / AMD / Intel), so the impact on the game is small."/>
+
+        <StackPanel IsEnabled="{Binding Settings.EnableRecording}" Margin="20,0,0,0">
+
+            <!-- FFmpeg -->
+            <TextBlock Text="FFmpeg" FontWeight="SemiBold" Margin="0,4,0,2"/>
+            <TextBlock Text="{Binding FfmpegStatusText}" TextWrapping="Wrap" Margin="0,0,0,4"/>
+            <StackPanel Orientation="Horizontal" IsEnabled="{Binding IsFfmpegIdle}">
+                <Button Content="Download FFmpeg (about 90 MB)" Command="{Binding DownloadFfmpegCommand}" Padding="10,3"/>
+                <Button Content="Detect encoders" Command="{Binding DetectEncodersCommand}" Padding="10,3" Margin="6,0,0,0"/>
+                <Button Content="Remove downloaded copy" Command="{Binding RemoveFfmpegCommand}" Padding="10,3" Margin="6,0,0,0"/>
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                <TextBlock Text="Or use your own ffmpeg.exe:" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                <TextBox Width="280" Text="{Binding Settings.FfmpegPath, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                <Button Content="Browse..." Margin="6,0,0,0" Click="BrowseFfmpeg_Click"/>
+            </StackPanel>
+            <TextBlock Text="{Binding EncoderStatusText}" TextWrapping="Wrap" Opacity="0.85" Margin="0,6,0,0"/>
+
+            <!-- Start / stop -->
+            <TextBlock Text="Start / stop" FontWeight="SemiBold" Margin="0,12,0,2"/>
+            <CheckBox Content="Enable recording hotkey (same library filter as the screenshot hotkey)" IsChecked="{Binding Settings.EnableRecordHotkey}"/>
+            <StackPanel Orientation="Horizontal" Margin="20,4,0,2" IsEnabled="{Binding Settings.EnableRecordHotkey}">
+                <TextBlock Text="Current hotkey:" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                <TextBlock Text="{Binding VideoHotkeyDisplayString}" VerticalAlignment="Center" FontWeight="Bold" Margin="0,0,12,0" MinWidth="120"/>
+                <Button Content="{Binding VideoRecordButtonText}" Click="RecordVideoHotkey_Click" Padding="10,4" MinWidth="150"/>
+            </StackPanel>
+            <CheckBox Content="Suppress the key so the game does not receive it" IsChecked="{Binding Settings.RecordHotkeySuppressKey}" Margin="20,2,0,0"/>
+            <TextBlock Margin="0,4,0,0" Opacity="0.7" TextWrapping="Wrap"
+                       Text="The recording hotkey toggles: press once to start, again to stop. The controller uses the hold-to-record option in the gamepad section above. A recording also stops by itself when the game closes."/>
+
+            <!-- Quality -->
+            <TextBlock Text="Quality" FontWeight="SemiBold" Margin="0,12,0,2"/>
+            <StackPanel Orientation="Horizontal" Margin="0,2">
+                <TextBlock Text="Preset:" Width="110" VerticalAlignment="Center"/>
+                <ComboBox Width="330" SelectedValuePath="Tag" SelectedValue="{Binding Settings.RecordPreset, Mode=TwoWay}">
+                    <ComboBoxItem Content="Low - 30 fps, 6 Mbps at 1080p (small files)" Tag="low"/>
+                    <ComboBoxItem Content="Standard - 60 fps, 12 Mbps at 1080p (recommended)" Tag="standard"/>
+                    <ComboBoxItem Content="High - 60 fps, 20 Mbps at 1080p (very clean)" Tag="high"/>
+                    <ComboBoxItem Content="Custom" Tag="custom"/>
+                </ComboBox>
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" Margin="0,2" IsEnabled="{Binding Settings.IsRecordPresetCustom}">
+                <TextBlock Text="Frame rate:" Width="110" VerticalAlignment="Center"/>
+                <ComboBox Width="100" SelectedValuePath="Tag" SelectedValue="{Binding Settings.RecordFps, Mode=TwoWay}">
+                    <ComboBoxItem Content="30 fps"><ComboBoxItem.Tag><sys:Int32>30</sys:Int32></ComboBoxItem.Tag></ComboBoxItem>
+                    <ComboBoxItem Content="60 fps"><ComboBoxItem.Tag><sys:Int32>60</sys:Int32></ComboBoxItem.Tag></ComboBoxItem>
+                    <ComboBoxItem Content="90 fps"><ComboBoxItem.Tag><sys:Int32>90</sys:Int32></ComboBoxItem.Tag></ComboBoxItem>
+                    <ComboBoxItem Content="120 fps"><ComboBoxItem.Tag><sys:Int32>120</sys:Int32></ComboBoxItem.Tag></ComboBoxItem>
+                    <ComboBoxItem Content="144 fps"><ComboBoxItem.Tag><sys:Int32>144</sys:Int32></ComboBoxItem.Tag></ComboBoxItem>
+                </ComboBox>
+                <TextBlock Text="Video bitrate (kbps, 0 = automatic):" VerticalAlignment="Center" Margin="16,0,6,0"/>
+                <TextBox Width="70" Text="{Binding Settings.RecordBitrateKbps}"/>
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" Margin="0,2">
+                <TextBlock Text="Resolution:" Width="110" VerticalAlignment="Center"/>
+                <ComboBox Width="260" SelectedValuePath="Tag" SelectedValue="{Binding Settings.RecordHeight, Mode=TwoWay}">
+                    <ComboBoxItem Content="Same as the monitor (fastest)"><ComboBoxItem.Tag><sys:Int32>0</sys:Int32></ComboBoxItem.Tag></ComboBoxItem>
+                    <ComboBoxItem Content="Scale down to 1440p"><ComboBoxItem.Tag><sys:Int32>1440</sys:Int32></ComboBoxItem.Tag></ComboBoxItem>
+                    <ComboBoxItem Content="Scale down to 1080p"><ComboBoxItem.Tag><sys:Int32>1080</sys:Int32></ComboBoxItem.Tag></ComboBoxItem>
+                    <ComboBoxItem Content="Scale down to 720p"><ComboBoxItem.Tag><sys:Int32>720</sys:Int32></ComboBoxItem.Tag></ComboBoxItem>
+                </ComboBox>
+            </StackPanel>
+            <TextBlock Margin="110,0,0,2" Opacity="0.7" TextWrapping="Wrap"
+                       Text="Scaling uses the CPU and costs more performance than recording at the monitor's own resolution."/>
+            <StackPanel Orientation="Horizontal" Margin="0,2">
+                <TextBlock Text="Encoder:" Width="110" VerticalAlignment="Center"/>
+                <ComboBox Width="260" SelectedValuePath="Tag" SelectedValue="{Binding Settings.RecordEncoder, Mode=TwoWay}">
+                    <ComboBoxItem Content="Automatic (best available)" Tag="auto"/>
+                    <ComboBoxItem Content="NVIDIA NVENC" Tag="nvenc"/>
+                    <ComboBoxItem Content="AMD AMF" Tag="amf"/>
+                    <ComboBoxItem Content="Intel Quick Sync" Tag="qsv"/>
+                    <ComboBoxItem Content="CPU (x264) - heaviest" Tag="x264"/>
+                </ComboBox>
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" Margin="0,2">
+                <TextBlock Text="File format:" Width="110" VerticalAlignment="Center"/>
+                <ComboBox Width="260" SelectedValuePath="Tag" SelectedValue="{Binding Settings.RecordContainer, Mode=TwoWay}">
+                    <ComboBoxItem Content="MP4 (works everywhere, crash-safe)" Tag="mp4"/>
+                    <ComboBoxItem Content="MKV (the safest if the PC crashes)" Tag="mkv"/>
+                </ComboBox>
+            </StackPanel>
+
+            <!-- Audio -->
+            <TextBlock Text="Audio" FontWeight="SemiBold" Margin="0,12,0,2"/>
+            <CheckBox Content="Record the system audio (what you hear: game, voice chat)" IsChecked="{Binding Settings.RecordAudio}"/>
+            <StackPanel Orientation="Horizontal" Margin="20,4,0,2" IsEnabled="{Binding Settings.RecordAudio}">
+                <TextBlock Text="Quality:" Width="90" VerticalAlignment="Center"/>
+                <ComboBox Width="150" SelectedValuePath="Tag" SelectedValue="{Binding Settings.RecordAudioKbps, Mode=TwoWay}">
+                    <ComboBoxItem Content="128 kbps AAC"><ComboBoxItem.Tag><sys:Int32>128</sys:Int32></ComboBoxItem.Tag></ComboBoxItem>
+                    <ComboBoxItem Content="160 kbps AAC (default)"><ComboBoxItem.Tag><sys:Int32>160</sys:Int32></ComboBoxItem.Tag></ComboBoxItem>
+                    <ComboBoxItem Content="192 kbps AAC"><ComboBoxItem.Tag><sys:Int32>192</sys:Int32></ComboBoxItem.Tag></ComboBoxItem>
+                    <ComboBoxItem Content="256 kbps AAC"><ComboBoxItem.Tag><sys:Int32>256</sys:Int32></ComboBoxItem.Tag></ComboBoxItem>
+                    <ComboBoxItem Content="320 kbps AAC"><ComboBoxItem.Tag><sys:Int32>320</sys:Int32></ComboBoxItem.Tag></ComboBoxItem>
+                </ComboBox>
+                <TextBlock Text="Sync offset (ms):" VerticalAlignment="Center" Margin="16,0,6,0"/>
+                <TextBox Width="60" Text="{Binding Settings.RecordAudioOffsetMs}" ToolTip="Positive delays the audio, negative advances it. Use only if the test recording is out of sync."/>
+            </StackPanel>
+
+            <!-- Capture -->
+            <TextBlock Text="What to capture" FontWeight="SemiBold" Margin="0,12,0,2"/>
+            <StackPanel Orientation="Horizontal" Margin="0,2">
+                <TextBlock Text="Area:" Width="110" VerticalAlignment="Center"/>
+                <ComboBox Width="260" SelectedValuePath="Tag" SelectedValue="{Binding Settings.RecordCaptureArea, Mode=TwoWay}">
+                    <ComboBoxItem Content="Whole monitor the game is on" Tag="monitor"/>
+                    <ComboBoxItem Content="Game window (position at start)" Tag="game"/>
+                </ComboBox>
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" Margin="0,2">
+                <TextBlock Text="Monitor:" Width="110" VerticalAlignment="Center"/>
+                <ComboBox Width="260" SelectedValuePath="Tag" SelectedValue="{Binding Settings.RecordMonitorIndex, Mode=TwoWay}">
+                    <ComboBoxItem Content="Automatic (the game's monitor)"><ComboBoxItem.Tag><sys:Int32>-1</sys:Int32></ComboBoxItem.Tag></ComboBoxItem>
+                    <ComboBoxItem Content="Monitor 1"><ComboBoxItem.Tag><sys:Int32>0</sys:Int32></ComboBoxItem.Tag></ComboBoxItem>
+                    <ComboBoxItem Content="Monitor 2"><ComboBoxItem.Tag><sys:Int32>1</sys:Int32></ComboBoxItem.Tag></ComboBoxItem>
+                    <ComboBoxItem Content="Monitor 3"><ComboBoxItem.Tag><sys:Int32>2</sys:Int32></ComboBoxItem.Tag></ComboBoxItem>
+                </ComboBox>
+            </StackPanel>
+            <TextBlock Margin="110,0,0,2" Opacity="0.7" TextWrapping="Wrap"
+                       Text="If a recording shows the wrong screen on a multi-monitor PC, pick the monitor here."/>
+            <CheckBox Content="Show the mouse cursor in recordings" IsChecked="{Binding Settings.RecordCursor}" Margin="0,4,0,0"/>
+
+            <!-- Performance and safety -->
+            <TextBlock Text="Performance and safety" FontWeight="SemiBold" Margin="0,12,0,2"/>
+            <CheckBox Content="Run the recorder at low priority (recommended: protects the game's frame rate)" IsChecked="{Binding Settings.RecordLowPriority}"/>
+            <StackPanel Orientation="Horizontal" Margin="0,4,0,2">
+                <TextBlock Text="Stop after (minutes, 0 = never):" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                <TextBox Width="50" Text="{Binding Settings.RecordMaxMinutes}"/>
+                <TextBlock Text="Stop when free disk space is below (MB):" VerticalAlignment="Center" Margin="16,0,6,0"/>
+                <TextBox Width="60" Text="{Binding Settings.RecordMinFreeMb}"/>
+            </StackPanel>
+            <CheckBox Content="Pause timed screenshots while recording" IsChecked="{Binding Settings.TimedPauseWhileRecording}" Margin="0,2,0,0"/>
+
+            <!-- Output -->
+            <TextBlock Text="Output" FontWeight="SemiBold" Margin="0,12,0,2"/>
+            <StackPanel Orientation="Horizontal" Margin="0,2">
+                <TextBlock Text="Folder:" Width="110" VerticalAlignment="Center"/>
+                <TextBox Width="300" Text="{Binding Settings.RecordingFolder, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" ToolTip="Empty = the screenshots folder (one subfolder per game)"/>
+                <Button Content="Browse..." Margin="6,0,0,0" Click="BrowseRecordingFolder_Click"/>
+            </StackPanel>
+            <TextBlock Margin="110,0,0,2" Opacity="0.7" Text="Empty: saved next to the screenshots, in one folder per game. Variables such as %USERPROFILE%\Videos work."/>
+            <CheckBox Content="Show a Playnite notification when a recording is saved (click it to open the folder)" IsChecked="{Binding Settings.RecordNotify}" Margin="0,4,0,0"/>
+
+            <!-- Flash colours -->
+            <TextBlock Text="Recording flash colours (style, intensity and duration come from Screenshot Feedback)" FontWeight="SemiBold" Margin="0,12,0,2" TextWrapping="Wrap"/>
+            <StackPanel Orientation="Horizontal" Margin="0,2">
+                <TextBlock Text="Recording started:" Width="130" VerticalAlignment="Center"/>
+                <Border Width="22" Height="22" BorderBrush="Gray" BorderThickness="1" Margin="0,0,6,0" Background="{Binding Settings.RecordFlashStartColor}"/>
+                <TextBox Width="90" Text="{Binding Settings.RecordFlashStartColor, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                <Button Content="Pick..." Tag="start" Margin="6,0,0,0" Padding="10,2" Click="PickRecordFlashColor_Click"/>
+                <Button Content="Test" Margin="6,0,0,0" Padding="10,2" Command="{Binding TestRecordStartFlashCommand}"/>
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" Margin="0,2">
+                <TextBlock Text="Recording stopped:" Width="130" VerticalAlignment="Center"/>
+                <Border Width="22" Height="22" BorderBrush="Gray" BorderThickness="1" Margin="0,0,6,0" Background="{Binding Settings.RecordFlashStopColor}"/>
+                <TextBox Width="90" Text="{Binding Settings.RecordFlashStopColor, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                <Button Content="Pick..." Tag="stop" Margin="6,0,0,0" Padding="10,2" Click="PickRecordFlashColor_Click"/>
+                <Button Content="Test" Margin="6,0,0,0" Padding="10,2" Command="{Binding TestRecordStopFlashCommand}"/>
+            </StackPanel>
+
+            <!-- Test -->
+            <TextBlock Text="Test" FontWeight="SemiBold" Margin="0,12,0,2"/>
+            <StackPanel Orientation="Horizontal">
+                <Button Content="Record 5 seconds now" Command="{Binding TestRecordingCommand}" Padding="10,3"/>
+                <Button Content="Open recording log" Command="{Binding OpenRecordingLogCommand}" Padding="10,3" Margin="6,0,0,0"/>
+            </StackPanel>
+            <TextBlock Text="{Binding RecordingTestStatus}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+        </StackPanel>
+
+        <Separator Margin="0,12,0,12"/>
+
         <!-- Capture & image output -->
         <TextBlock Text="Capture and Image Output" FontWeight="Bold" Margin="0,0,0,6"/>
         <StackPanel Orientation="Horizontal" Margin="0,2">
@@ -246,6 +453,18 @@
                     Value="{Binding Settings.JpegQuality, Mode=TwoWay}"/>
             <TextBlock Text="{Binding Value, ElementName=JpegQualitySlider, StringFormat={}{0:0}}" Width="45" Margin="8,0,0,0" VerticalAlignment="Center"/>
         </StackPanel>
+
+        <TextBlock Text="File names and behaviour" FontWeight="SemiBold" Margin="0,12,0,2"/>
+        <StackPanel Orientation="Horizontal" Margin="0,2">
+            <TextBlock Text="File name template:" VerticalAlignment="Center" Margin="0,0,6,0"/>
+            <TextBox Width="300" Text="{Binding Settings.FileNameTemplate, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+        </StackPanel>
+        <TextBlock Margin="0,2,0,2" Opacity="0.7" TextWrapping="Wrap"
+                   Text="Used for screenshots and recordings. Tokens: {{game}}, {{date}}, {{time}}, {{datetime}}, {{ms}}, {{original}} (imported files). Default: {{game}}_{{datetime}}_{{ms}}"/>
+        <CheckBox Content="Rename screenshots imported from the monitored folder with this template" IsChecked="{Binding Settings.RenameImportedFiles}" Margin="0,2,0,0"/>
+        <CheckBox Content="Show a Playnite notification when a screenshot is saved" IsChecked="{Binding Settings.NotifyOnScreenshot}" Margin="0,2,0,0"/>
+        <CheckBox Content="Timed screenshots: only while the game is in the foreground (never capture the desktop)" IsChecked="{Binding Settings.TimedOnlyWhenForeground}" Margin="0,2,0,0"/>
+        <CheckBox Content="Timed screenshots: test mode (every 10 seconds instead of the interval above)" IsChecked="{Binding Settings.TimedTestMode}" Margin="0,2,0,0"/>
 
         <CheckBox Content="Save screenshots in a subfolder per game" IsChecked="{Binding Settings.SubfolderPerGame}" Margin="0,8,0,0"/>
         <Button Content="Open screenshots folder" HorizontalAlignment="Left" Margin="0,8,0,0" Padding="10,3" Command="{Binding OpenScreenshotsFolderCommand}"/>

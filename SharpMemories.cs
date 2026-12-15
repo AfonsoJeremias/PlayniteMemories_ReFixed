@@ -2,6 +2,7 @@ using Playnite.SDK;
 using Playnite.SDK.Events;
 using Playnite.SDK.Plugins;
 using System;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Controls;
 
@@ -19,6 +20,8 @@ namespace SharpMemories
         private KeyboardHookManager keyboardHook;
         private GamepadInputManager gamepadInput;
         private FeedbackManager feedback;
+        private FfmpegManager ffmpeg;
+        private RecordingManager recording;
         private bool gamepadAcquired;
 
         public override Guid Id { get; } = Guid.Parse("f6e5e286-47b0-4fa9-bc5d-2c17587d215d");
@@ -41,6 +44,27 @@ namespace SharpMemories
             feedback = new FeedbackManager(settings, gamepadInput);
             screenshotCapture.Feedback = feedback;
             settings.Feedback = feedback;
+
+            // Video recording (FFmpeg runs in a separate helper process, never inside Playnite)
+            Action<Action> onUi = a =>
+            {
+                var d = System.Windows.Application.Current?.Dispatcher;
+                if (d == null || d.CheckAccess()) a();
+                else d.BeginInvoke(a);
+            };
+            ffmpeg = new FfmpegManager(GetPluginUserDataPath());
+            recording = new RecordingManager(api, settings, ffmpeg, onUi) { Feedback = feedback };
+            settings.Ffmpeg = ffmpeg;
+            settings.Recording = recording;
+
+            screenshotCapture.Api = api;
+            screenshotCapture.RunOnUi = onUi;
+            screenshotCapture.IsRecording = () => recording.IsBusyOrRecording;
+            SessionState.Initialize();
+
+            gamepadInput.RecordComboProvider = brand => settings.Settings.GetGamepadRecordCombos(brand);
+            gamepadInput.RecordHoldMs = () => (int)(settings.Settings.GamepadRecordHoldSeconds * 1000);
+
             Properties = new GenericPluginProperties
             {
                 HasSettings = true
@@ -59,6 +83,16 @@ namespace SharpMemories
             // Use the helper method to check if hotkey is enabled for this library
             // Defaults to true if the library is not in the dictionary
             return settings.Settings.IsHotkeyEnabledForLibrary(pluginId);
+        }
+
+        private bool ShouldEnableRecordHotkeyForGame(Playnite.SDK.Models.Game game)
+        {
+            if (settings?.Settings == null || !settings.Settings.EnableRecording || !settings.Settings.EnableRecordHotkey)
+            {
+                return false;
+            }
+
+            return settings.Settings.IsHotkeyEnabledForLibrary(game?.PluginId ?? Guid.Empty);
         }
 
         private bool ShouldEnableGamepadForGame(Playnite.SDK.Models.Game game)
@@ -127,11 +161,37 @@ namespace SharpMemories
                 }
 
                 // Register keyboard hotkey if enabled for this game's library
+                // The flash window is created ahead of time so its capture exclusion is known
+                feedback.Warmup();
+
+                // Probe the encoders in the background the first time (never blocks the game start)
+                if (settings.Settings.EnableRecording && string.IsNullOrEmpty(settings.Settings.ProbeSummary))
+                {
+                    var ffPath = ffmpeg.Find(settings.Settings.FfmpegPath);
+                    if (ffPath != null && System.IO.File.Exists(ffmpeg.RecorderExe))
+                    {
+                        Task.Run(() =>
+                        {
+                            try
+                            {
+                                var probe = ffmpeg.Probe(ffPath);
+                                if (probe.Encoders.Count > 0)
+                                {
+                                    settings.Settings.ProbeSummary = probe.ToSummary();
+                                    settings.Settings.ProbeStamp = FfmpegManager.Stamp(ffPath);
+                                }
+                            }
+                            catch (Exception ex) { logger.Error(ex, "Encoder probe failed"); }
+                        });
+                    }
+                }
+
                 if (ShouldEnableHotkeyForGame(args?.Game))
                 {
                     logger.Info($"Registering hotkey for '{title}'");
 
                     keyboardHook.RegisterHotkey(
+                        "screenshot",
                         settings.Settings.HotkeyKey,
                         settings.Settings.HotkeyCtrl,
                         settings.Settings.HotkeyAlt,
@@ -142,6 +202,22 @@ namespace SharpMemories
                     );
                 }
 
+                // Dedicated recording hotkey (toggle). Enqueues work and returns at once.
+                if (ShouldEnableRecordHotkeyForGame(args?.Game))
+                {
+                    logger.Info($"Registering recording hotkey for '{title}'");
+
+                    keyboardHook.RegisterHotkey(
+                        "record",
+                        settings.Settings.RecordHotkeyKey,
+                        settings.Settings.RecordHotkeyCtrl,
+                        settings.Settings.RecordHotkeyAlt,
+                        settings.Settings.RecordHotkeyShift,
+                        settings.Settings.RecordHotkeySuppressKey,
+                        () => ThreadPool.QueueUserWorkItem(_ => recording.Toggle(pid, title, null))
+                    );
+                }
+
                 // Start listening to controllers (Share / Create / Capture button or custom combos)
                 if (ShouldEnableGamepadForGame(args?.Game) && gamepadInput.IsAvailable)
                 {
@@ -149,6 +225,10 @@ namespace SharpMemories
                     gamepadInput.TriggerCallback = trigger =>
                     {
                         screenshotCapture.CaptureOnDemand(pid, title, trigger.PadId);
+                    };
+                    gamepadInput.RecordTriggerCallback = trigger =>
+                    {
+                        ThreadPool.QueueUserWorkItem(_ => recording.Toggle(pid, title, trigger.PadId));
                     };
                     if (!gamepadAcquired)
                     {
@@ -209,6 +289,19 @@ namespace SharpMemories
             {
                 logger.Error(e, "Error stopping gamepad listener in OnGameStopped");
             }
+
+            // Close and finalize a running recording without blocking Playnite
+            try
+            {
+                if (recording != null && recording.IsBusyOrRecording)
+                {
+                    Task.Run(() => recording.StopAndWait(25000));
+                }
+            }
+            catch (Exception e)
+            {
+                logger.Error(e, "Error stopping the recording in OnGameStopped");
+            }
         }
 
         public override void OnGameUninstalled(OnGameUninstalledEventArgs args)
@@ -228,6 +321,7 @@ namespace SharpMemories
             try
             {
                 screenshotCapture.StopCapture();
+                recording?.Dispose();
                 keyboardHook?.Dispose();
                 gamepadInput?.Dispose();
                 screenshotCapture.Dispose();
@@ -243,6 +337,7 @@ namespace SharpMemories
         private void StopGamepadListener()
         {
             gamepadInput.TriggerCallback = null;
+            gamepadInput.RecordTriggerCallback = null;
             if (gamepadAcquired)
             {
                 gamepadAcquired = false;

@@ -55,6 +55,14 @@ namespace SharpMemories
             public GamepadBrand Brand;
             public bool[] Down = new bool[GamepadButtons.ButtonCount];
             public HashSet<string> ActiveCombos = new HashSet<string>();
+            public readonly object HoldLock = new object();
+            public Dictionary<string, HoldState> Holds = new Dictionary<string, HoldState>();
+        }
+
+        private class HoldState
+        {
+            public Timer Timer;
+            public bool Fired;
         }
 
         private readonly object stateLock = new object();
@@ -86,6 +94,15 @@ namespace SharpMemories
 
         /// <summary>Invoked on the reader thread; must return quickly (it only enqueues a capture).</summary>
         public Action<GamepadTrigger> TriggerCallback { get; set; }
+
+        /// <summary>Combinations that start/stop a recording when HELD (see RecordHoldMs).</summary>
+        public Func<GamepadBrand, IEnumerable<int[]>> RecordComboProvider { get; set; }
+
+        /// <summary>How long the combination must stay pressed, in milliseconds.</summary>
+        public Func<int> RecordHoldMs { get; set; }
+
+        /// <summary>Invoked once when a hold completes (while the buttons are still down).</summary>
+        public Action<GamepadTrigger> RecordTriggerCallback { get; set; }
 
         /// <summary>Raised (on the reader thread) when a controller is connected or removed.</summary>
         public event Action PadsChanged;
@@ -255,6 +272,7 @@ namespace SharpMemories
             lock (pads)
             {
                 had = pads.Count > 0;
+                foreach (var p in pads.Values) CancelHolds(p);
                 pads.Clear();
             }
             if (had) RaisePadsChanged();
@@ -362,7 +380,7 @@ namespace SharpMemories
                 string name = null;
                 lock (pads)
                 {
-                    if (pads.TryGetValue(delId, out var p)) name = p.Name;
+                    if (pads.TryGetValue(delId, out var p)) { name = p.Name; CancelHolds(p); }
                     pads.Remove(delId);
                 }
                 logger.Info($"Gamepad disconnected: {name}");
@@ -430,6 +448,7 @@ namespace SharpMemories
             {
                 // While recording, never fire screenshots.
                 pad.ActiveCombos.Clear();
+                CancelHolds(pad);
                 try
                 {
                     var info = recordedSnapshot == null ? null : new RecordingInfo
@@ -444,6 +463,15 @@ namespace SharpMemories
                 catch (Exception e) { logger.Error(e, "Error in gamepad recording callback"); }
                 return;
             }
+
+            // ---- hold-to-record ----
+            // A combination that is both a screenshot shortcut and a recording shortcut (the native
+            // capture button) is "tap = screenshot, hold = recording": the screenshot waits for the
+            // release and is skipped when the hold completed, so holding never takes a stray picture.
+            var recCombos = (RecordComboProvider?.Invoke(pad.Brand) ?? Enumerable.Empty<int[]>())
+                .Where(c => c != null && c.Length > 0).ToList();
+            var recKeys = new HashSet<string>(recCombos.Select(c => GamepadButtons.ComboToString(c)));
+            var firedOnRelease = ProcessHolds(pad, recCombos);
 
             var combos = ComboProvider?.Invoke(pad.Brand)?.Where(c => c != null && c.Length > 0).ToList();
             if (combos == null || combos.Count == 0)
@@ -461,6 +489,7 @@ namespace SharpMemories
                 string key = GamepadButtons.ComboToString(combo);
                 bool allDown = combo.All(b => pad.Down[b]);
                 bool wasActive = pad.ActiveCombos.Contains(key);
+                bool shared = recKeys.Contains(key);
 
                 if (wasActive) activeBefore.Add(combo);
 
@@ -468,12 +497,16 @@ namespace SharpMemories
                 {
                     pad.ActiveCombos.Add(key);
                     activeBefore.Add(combo);
-                    if (onPress) fire.Add(combo);
+                    if (onPress && !shared) fire.Add(combo);
                 }
                 else if (!allDown && wasActive)
                 {
                     pad.ActiveCombos.Remove(key);
-                    if (!onPress) fire.Add(combo);
+                    if (!onPress || shared)
+                    {
+                        // shared with the recording hold: only a tap (hold did not complete) is a screenshot
+                        if (!(shared && firedOnRelease.Contains(key))) fire.Add(combo);
+                    }
                 }
             }
 
@@ -493,6 +526,89 @@ namespace SharpMemories
                 logger.Debug($"Gamepad shortcut '{trigger.Combo}' triggered on {pad.Name}");
                 try { TriggerCallback?.Invoke(trigger); }
                 catch (Exception e) { logger.Error(e, "Error in gamepad trigger callback"); }
+            }
+        }
+
+        /// <summary>
+        /// Starts a timer when a recording combination goes down and cancels it when released.
+        /// Returns the keys whose hold completed and were released in this update.
+        /// </summary>
+        private HashSet<string> ProcessHolds(Pad pad, List<int[]> recCombos)
+        {
+            var firedOnRelease = new HashSet<string>();
+            int holdMs = Math.Max(300, RecordHoldMs?.Invoke() ?? 2000);
+            var configured = new HashSet<string>();
+
+            foreach (var rc in recCombos)
+            {
+                string key = GamepadButtons.ComboToString(rc);
+                configured.Add(key);
+                bool allDown = rc.All(b => pad.Down[b]);
+
+                lock (pad.HoldLock)
+                {
+                    HoldState state;
+                    bool has = pad.Holds.TryGetValue(key, out state);
+
+                    if (allDown && !has)
+                    {
+                        var created = new HoldState();
+                        var combo = rc;
+                        created.Timer = new Timer(_ => OnHoldElapsed(pad, key, combo, created), null, holdMs, Timeout.Infinite);
+                        pad.Holds[key] = created;
+                    }
+                    else if (!allDown && has)
+                    {
+                        try { state.Timer.Dispose(); } catch { }
+                        pad.Holds.Remove(key);
+                        if (state.Fired) firedOnRelease.Add(key);
+                    }
+                }
+            }
+
+            // drop holds of combinations that are no longer configured
+            lock (pad.HoldLock)
+            {
+                foreach (var key in pad.Holds.Keys.Where(k => !configured.Contains(k)).ToList())
+                {
+                    try { pad.Holds[key].Timer.Dispose(); } catch { }
+                    pad.Holds.Remove(key);
+                }
+            }
+
+            return firedOnRelease;
+        }
+
+        private void OnHoldElapsed(Pad pad, string key, int[] combo, HoldState state)
+        {
+            lock (pad.HoldLock)
+            {
+                HoldState current;
+                if (!pad.Holds.TryGetValue(key, out current) || !ReferenceEquals(current, state) || state.Fired) return;
+                if (!combo.All(b => pad.Down[b])) return;
+                state.Fired = true;
+            }
+
+            var trigger = new GamepadTrigger
+            {
+                PadId = pad.Id,
+                PadName = pad.Name,
+                Combo = GamepadButtons.ComboToDisplay(combo, pad.Brand)
+            };
+            logger.Debug($"Gamepad hold '{trigger.Combo}' completed on {pad.Name}");
+            try { RecordTriggerCallback?.Invoke(trigger); }
+            catch (Exception e) { logger.Error(e, "Error in gamepad record callback"); }
+        }
+
+        private void CancelHolds(Pad pad)
+        {
+            lock (pad.HoldLock)
+            {
+                foreach (var h in pad.Holds.Values)
+                {
+                    try { h.Timer.Dispose(); } catch { }
+                }
+                pad.Holds.Clear();
             }
         }
 

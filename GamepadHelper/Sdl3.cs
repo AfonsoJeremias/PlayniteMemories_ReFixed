@@ -14,6 +14,8 @@ namespace SharpMemoriesGamepadHelper
         private const string Lib = "SDL3";
 
         public const uint INIT_GAMEPAD = 0x00002000u;
+        public const uint EVENT_GAMEPAD_BUTTON_DOWN = 0x651;
+        public const uint EVENT_GAMEPAD_BUTTON_UP = 0x652;
         public const uint EVENT_GAMEPAD_ADDED = 0x653;
         public const uint EVENT_GAMEPAD_REMOVED = 0x654;
         public const int BUTTON_COUNT = 26;

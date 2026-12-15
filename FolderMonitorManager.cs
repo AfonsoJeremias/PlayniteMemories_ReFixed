@@ -90,7 +90,14 @@ namespace SharpMemories
 
                 try { Directory.CreateDirectory(gameFolder); } catch (Exception ex) { logger.Error(ex, "Failed to create game folder"); }
 
-                var destinationPath = Path.Combine(gameFolder, Path.GetFileName(e.FullPath));
+                var fileName = Path.GetFileName(e.FullPath);
+                if (settings?.Settings?.RenameImportedFiles == true)
+                {
+                    // "Rename imported screenshots" uses the same template as the extension's own files
+                    fileName = FileNaming.Build(settings.Settings.FileNameTemplate, currentGameTitle, DateTime.Now,
+                        Path.GetFileNameWithoutExtension(e.FullPath)) + Path.GetExtension(e.FullPath);
+                }
+                var destinationPath = Path.Combine(gameFolder, fileName);
 
                 // Wait for file to become available before attempting to move it
                 if (!WaitForFileAccess(e.FullPath, maxWaitSeconds: 10))

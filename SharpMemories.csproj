@@ -39,6 +39,8 @@
     <Reference Include="System" />
     <Reference Include="System.Core" />
     <Reference Include="System.Drawing" />
+    <Reference Include="System.IO.Compression" />
+    <Reference Include="System.IO.Compression.FileSystem" />
     <Reference Include="System.Xaml" />
     <Reference Include="System.Xml.Linq" />
     <Reference Include="System.Data.DataSetExtensions" />
@@ -51,14 +53,20 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="FileHelpers.cs" />
+    <Compile Include="CaptureGeometry.cs" />
     <Compile Include="ComboDisplayConverter.cs" />
     <Compile Include="FeedbackManager.cs" />
+    <Compile Include="FfmpegManager.cs" />
+    <Compile Include="FileNaming.cs" />
     <Compile Include="FolderMonitorManager.cs" />
     <Compile Include="GamepadButtons.cs" />
     <Compile Include="GamepadInputManager.cs" />
     <Compile Include="KeyboardHookManager.cs" />
     <Compile Include="PathVariables.cs" />
+    <Compile Include="RecordingManager.cs" />
+    <Compile Include="RecordingProfiles.cs" />
     <Compile Include="ScreenCapture.cs" />
+    <Compile Include="SessionState.cs" />
     <Compile Include="SoundBuilder.cs" />
     <Compile Include="ScreenshotCaptureManager.cs" />
     <Compile Include="SharpMemories.cs" />
@@ -117,9 +125,17 @@
       <Name>SharpMemoriesGamepadHelper</Name>
       <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
     </ProjectReference>
+    <ProjectReference Include="RecorderHelper\SharpMemoriesRecorder.csproj">
+      <Project>{B3D6F1A0-2C47-4E8B-9F51-3A7E6D4C2B90}</Project>
+      <Name>SharpMemoriesRecorder</Name>
+      <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
+    </ProjectReference>
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
   <Target Name="CopyGamepadHelper" AfterTargets="Build">
     <Copy SourceFiles="$(MSBuildProjectDirectory)\GamepadHelper\bin\$(Configuration)\SharpMemoriesGamepadHelper.exe" DestinationFolder="$(OutDir)" />
+  </Target>
+  <Target Name="CopyRecorderHelper" AfterTargets="Build">
+    <Copy SourceFiles="$(MSBuildProjectDirectory)\RecorderHelper\bin\$(Configuration)\SharpMemoriesRecorder.exe" DestinationFolder="$(OutDir)" />
   </Target>
 </Project>

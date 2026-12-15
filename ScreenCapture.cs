@@ -141,6 +141,23 @@ namespace SharpMemories
         [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool ClientToScreen(IntPtr hWnd, ref POINT lpPoint);
         [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
 
+        [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
+
+        /// <summary>true when the foreground window belongs to the process (or when no process is known).</summary>
+        public static bool IsProcessForeground(int processId)
+        {
+            if (processId <= 0) return true;
+            try
+            {
+                var fg = GetForegroundWindow();
+                if (fg == IntPtr.Zero) return false;
+                uint pid;
+                GetWindowThreadProcessId(fg, out pid);
+                return pid == (uint)processId;
+            }
+            catch { return true; }
+        }
+
         private const int CAPTUREBLT = 0x40000000;
 
         public static bool IsWindowUsable(IntPtr hWnd) =>

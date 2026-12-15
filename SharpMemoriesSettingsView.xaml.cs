@@ -81,6 +81,151 @@ namespace SharpMemories
             }
         }
 
+        // ---- video recording hotkey (same capture mechanism as the screenshot hotkey) ----
+
+        private void RecordVideoHotkey_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                var vm = DataContext as SharpMemoriesSettingsViewModel;
+                if (vm == null) return;
+
+                vm.IsRecordingVideoHotkey = !vm.IsRecordingVideoHotkey;
+
+                if (vm.IsRecordingVideoHotkey)
+                {
+                    this.PreviewKeyDown += OnVideoRecordingKeyDown;
+                    this.Focus();
+                }
+                else
+                {
+                    this.PreviewKeyDown -= OnVideoRecordingKeyDown;
+                }
+            }
+            catch (Exception)
+            {
+                // ignore UI errors
+            }
+        }
+
+        private void OnVideoRecordingKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+        {
+            try
+            {
+                var vm = DataContext as SharpMemoriesSettingsViewModel;
+                if (vm == null || !vm.IsRecordingVideoHotkey) return;
+
+                var key = e.Key == Key.System ? e.SystemKey : e.Key;
+
+                if (key == Key.LeftCtrl || key == Key.RightCtrl ||
+                    key == Key.LeftAlt || key == Key.RightAlt ||
+                    key == Key.LeftShift || key == Key.RightShift ||
+                    key == Key.LWin || key == Key.RWin)
+                {
+                    e.Handled = true;
+                    return;
+                }
+
+                bool ctrl = (Keyboard.Modifiers & ModifierKeys.Control) != 0;
+                bool alt = (Keyboard.Modifiers & ModifierKeys.Alt) != 0;
+                bool shift = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
+
+                vm.UpdateVideoHotkey(key, ctrl, alt, shift);
+
+                vm.IsRecordingVideoHotkey = false;
+                this.PreviewKeyDown -= OnVideoRecordingKeyDown;
+
+                e.Handled = true;
+            }
+            catch (Exception)
+            {
+                // ignore UI errors
+            }
+        }
+
+        private void PickRecordFlashColor_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                var vm = DataContext as SharpMemoriesSettingsViewModel;
+                var button = sender as System.Windows.Controls.Button;
+                if (vm == null || button == null) return;
+
+                bool start = (button.Tag as string) == "start";
+                string current = start ? vm.Settings.RecordFlashStartColor : vm.Settings.RecordFlashStopColor;
+
+                using (var dlg = new ColorDialog { FullOpen = true, AnyColor = true })
+                {
+                    try { dlg.Color = System.Drawing.ColorTranslator.FromHtml(current); }
+                    catch { dlg.Color = start ? System.Drawing.Color.Red : System.Drawing.Color.LimeGreen; }
+
+                    if (dlg.ShowDialog() == DialogResult.OK)
+                    {
+                        var hex = $"#{dlg.Color.R:X2}{dlg.Color.G:X2}{dlg.Color.B:X2}";
+                        if (start) vm.Settings.RecordFlashStartColor = hex;
+                        else vm.Settings.RecordFlashStopColor = hex;
+                    }
+                }
+            }
+            catch (Exception)
+            {
+                // ignore UI errors
+            }
+        }
+
+        private void BrowseFfmpeg_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                var vm = DataContext as SharpMemoriesSettingsViewModel;
+                if (vm == null) return;
+
+                using (var dlg = new OpenFileDialog())
+                {
+                    dlg.Filter = "ffmpeg.exe|ffmpeg.exe|Executables (*.exe)|*.exe";
+                    dlg.Title = "Select ffmpeg.exe";
+                    if (dlg.ShowDialog() == DialogResult.OK)
+                    {
+                        vm.Settings.FfmpegPath = dlg.FileName;
+                        vm.RefreshFfmpegStatus();
+                    }
+                }
+            }
+            catch (Exception)
+            {
+                // ignore UI errors
+            }
+        }
+
+        private void BrowseRecordingFolder_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                var vm = DataContext as SharpMemoriesSettingsViewModel;
+                if (vm == null) return;
+
+                using (var dlg = new FolderBrowserDialog())
+                {
+                    dlg.Description = "Select the folder for video recordings";
+                    var current = PathVariables.Expand(vm.Settings.RecordingFolder);
+                    if (!string.IsNullOrWhiteSpace(current))
+                    {
+                        try { dlg.SelectedPath = current; } catch { }
+                    }
+
+                    var result = dlg.ShowDialog();
+                    if (result == DialogResult.OK || result == DialogResult.Yes)
+                    {
+                        vm.Settings.RecordingFolder = dlg.SelectedPath;
+                    }
+                }
+            }
+            catch (Exception)
+            {
+                // ignore UI errors
+            }
+        }
+
         private void PickFlashColor_Click(object sender, RoutedEventArgs e)
         {
             try

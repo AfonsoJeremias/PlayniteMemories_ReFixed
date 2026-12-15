@@ -1,7 +1,7 @@
 ﻿Id: GameMemories
 Name: Playnite Memories ReFixed
 Author: Afonso Jeremias (fork of ERROR0cai's PlayniteMemories_Fixed, itself a fork of John Wuller's PlayniteMemories)
-Version: 1.1.0
+Version: 1.2.0
 Module: SharpMemories.dll
 Type: GenericPlugin
 Icon: icon.png

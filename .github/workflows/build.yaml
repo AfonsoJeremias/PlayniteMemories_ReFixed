@@ -38,7 +38,7 @@ jobs:
         run: |
           $out = "bin\Release"
           if (-not (Test-Path "$out\SharpMemories.dll")) { throw "SharpMemories.dll not found in $out" }
-          foreach ($f in "SharpMemoriesGamepadHelper.exe", "SDL3.dll", "x86\SDL3.dll", "gamecontrollerdb.txt", "extension.yaml") {
+          foreach ($f in "SharpMemoriesGamepadHelper.exe", "SharpMemoriesRecorder.exe", "SDL3.dll", "x86\SDL3.dll", "gamecontrollerdb.txt", "extension.yaml") {
             if (-not (Test-Path "$out\$f")) { throw "$f missing from build output" }
           }
 
@@ -63,7 +63,7 @@ jobs:
           path: ${{ env.PEXT_NAME }}
           if-no-files-found: error
 
-      # Push a tag like "v1.1.0" to publish the .pext as a GitHub release
+      # Push a tag like "v1.2.0" to publish the .pext as a GitHub release
       - name: Create release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2

@@ -45,6 +45,13 @@ namespace SharpMemories
         /// <summary>Optional confirmation (sound / flash / rumble) after on-demand captures.</summary>
         public FeedbackManager Feedback { get; set; }
 
+        /// <summary>Used for the optional "screenshot saved" notification.</summary>
+        public IPlayniteAPI Api { get; set; }
+        public Action<Action> RunOnUi { get; set; }
+
+        /// <summary>Lets timed captures pause while a video is being recorded.</summary>
+        public Func<bool> IsRecording { get; set; }
+
         public ScreenshotCaptureManager(SharpMemoriesSettingsViewModel settings)
         {
             this.settings = settings;
@@ -145,7 +152,9 @@ namespace SharpMemories
                         pendingSaves.Wait();
                         acquired = true;
 
-                        bmp = GrabOnDemand(req.ProcessId, req.PadId.HasValue);
+                        bool wantCursor = req.PadId.HasValue ? settings?.Settings?.CursorInGamepad == true
+                                                             : settings?.Settings?.CursorInHotkey == true;
+                        bmp = GrabOnDemand(req.ProcessId, wantCursor);
                         if (bmp == null)
                         {
                             logger.Warn("On-demand capture returned no image");
@@ -204,7 +213,7 @@ namespace SharpMemories
             return cachedWindow;
         }
 
-        private Bitmap GrabOnDemand(int processId, bool fromGamepad)
+        private Bitmap GrabOnDemand(int processId, bool drawCursor)
         {
             var hwnd = ResolveGameWindow(processId);
 
@@ -246,9 +255,7 @@ namespace SharpMemories
             if (bmp == null) bmp = ScreenCapture.CaptureScreen();
             if (bmp == null) return null;
 
-            bool cursor = fromGamepad ? settings?.Settings?.CursorInGamepad == true
-                                      : settings?.Settings?.CursorInHotkey == true;
-            if (cursor) ScreenCapture.DrawCursor(bmp, origin);
+            if (drawCursor) ScreenCapture.DrawCursor(bmp, origin);
 
             return bmp;
         }
@@ -259,7 +266,8 @@ namespace SharpMemories
             {
                 var intervalMinutes = settings?.Settings?.IntervalMinutes ?? 30;
                 if (intervalMinutes <= 0) intervalMinutes = 30;
-                var interval = TimeSpan.FromMinutes(intervalMinutes);
+                bool testMode = settings?.Settings?.TimedTestMode == true;
+                var interval = testMode ? TimeSpan.FromSeconds(10) : TimeSpan.FromMinutes(intervalMinutes);
 
                 logger.Info($"Capture loop started for '{gameTitle}' with interval: {intervalMinutes} minutes");
 
@@ -294,45 +302,67 @@ namespace SharpMemories
         {
             try
             {
-                logger.Debug($"Starting screenshot capture for '{gameTitle}' (PID: {processId})");
-                Bitmap bmp = null;
-                IntPtr capturedWindow = IntPtr.Zero;
+                var cfg = settings?.Settings;
 
-                if (processId > 0)
+                if (SessionState.IsLocked)
                 {
-                    try
-                    {
-                        using (var proc = Process.GetProcessById(processId))
-                        {
-                            var h = proc.MainWindowHandle;
-                            if (h != IntPtr.Zero)
-                            {
-                                bmp = ScreenCapture.CaptureWindow(h);
-                                if (bmp != null) capturedWindow = h;
-                            }
-                        }
-                    }
-                    catch (Exception ex)
-                    {
-                        logger.Debug($"Failed to capture window: {ex.Message}");
-                    }
+                    logger.Debug("Timed capture skipped: the PC is locked");
+                    return;
+                }
+                if (cfg?.TimedPauseWhileRecording == true && IsRecording?.Invoke() == true)
+                {
+                    logger.Debug("Timed capture skipped: a video is being recorded");
+                    return;
                 }
 
-                if (bmp == null)
+                bool foreground = ScreenCapture.IsProcessForeground(processId);
+                if (!foreground && cfg?.TimedOnlyWhenForeground == true)
                 {
-                    logger.Debug("Performing full screen capture");
-                    bmp = ScreenCapture.CaptureScreen();
+                    logger.Debug("Timed capture skipped: the game is not in the foreground");
+                    return;
+                }
+
+                logger.Debug($"Starting screenshot capture for '{gameTitle}' (PID: {processId})");
+                Bitmap bmp = null;
+
+                if (foreground)
+                {
+                    // Same fast, GPU-friendly path as the on-demand captures
+                    bmp = GrabOnDemand(processId, cfg?.CursorInTimed == true);
+                }
+                else
+                {
+                    // The game is in the background: ask the window itself (slower)
+                    IntPtr window = IntPtr.Zero;
+                    if (processId > 0)
+                    {
+                        try
+                        {
+                            using (var proc = Process.GetProcessById(processId))
+                            {
+                                var h = proc.MainWindowHandle;
+                                if (h != IntPtr.Zero)
+                                {
+                                    bmp = ScreenCapture.CaptureWindow(h);
+                                    if (bmp != null) window = h;
+                                }
+                            }
+                        }
+                        catch (Exception ex)
+                        {
+                            logger.Debug($"Failed to capture window: {ex.Message}");
+                        }
+                    }
+
+                    if (bmp == null) bmp = ScreenCapture.CaptureScreen();
+                    if (bmp != null && cfg?.CursorInTimed == true)
+                        ScreenCapture.DrawCursor(bmp, ScreenCapture.GetCaptureOrigin(window));
                 }
 
                 if (bmp == null)
                 {
                     logger.Warn("Capture returned null bitmap");
                     return;
-                }
-
-                if (settings?.Settings?.CursorInTimed == true)
-                {
-                    ScreenCapture.DrawCursor(bmp, ScreenCapture.GetCaptureOrigin(capturedWindow));
                 }
 
                 using (bmp)
@@ -352,6 +382,22 @@ namespace SharpMemories
             {
                 var path = SaveBitmap(bmp, gameTitle, time);
                 logger.Info($"Saved screenshot: {path}");
+
+                if (settings?.Settings?.NotifyOnScreenshot == true && Api != null)
+                {
+                    var text = "Playnite Memories: screenshot saved: " + Path.GetFileName(path);
+                    var file = path;
+                    (RunOnUi ?? (a => a()))(() =>
+                    {
+                        try
+                        {
+                            // one fixed id: a new screenshot replaces the previous message instead of piling up
+                            Api.Notifications.Add(new NotificationMessage("SharpMemories_Screenshot", text,
+                                NotificationType.Info, () => RecordingManager.OpenInExplorer(file)));
+                        }
+                        catch { }
+                    });
+                }
             }
             catch (Exception e)
             {
@@ -372,6 +418,7 @@ namespace SharpMemories
             }
 
             var safeTitle = FileHelpers.MakeSafeFilename(gameTitle ?? "game");
+            var baseName = FileNaming.Build(settings?.Settings?.FileNameTemplate, gameTitle, time);
             var folder = (settings?.Settings?.SubfolderPerGame ?? true) ? Path.Combine(outFolder, safeTitle) : outFolder;
             Directory.CreateDirectory(folder);
 
@@ -385,7 +432,7 @@ namespace SharpMemories
             string path = null;
             for (int n = 0; n < 1000 && fs == null; n++)
             {
-                path = Path.Combine(folder, $"{safeTitle}_{time:yyyyMMdd_HHmmss_fff}{(n == 0 ? "" : "_" + n)}{ext}");
+                path = Path.Combine(folder, $"{baseName}{(n == 0 ? "" : "_" + n)}{ext}");
                 try
                 {
                     fs = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read);

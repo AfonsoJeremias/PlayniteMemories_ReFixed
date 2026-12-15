@@ -1,22 +1,24 @@
 AddonId: "GameMemories"
 Packages:
-  - Version: 1.1.0
+  - Version: 1.2.0
     RequiredApiVersion: 6.13.0
-    ReleaseDate: 2026-12-06
-    PackageUrl: https://github.com/AfonsoJeremias/PlayniteMemories_ReFixed/releases/download/v1.1.0/PlayniteMemories_ReFixed_1.1.0.pext
+    ReleaseDate: 2026-12-15
+    PackageUrl: https://github.com/AfonsoJeremias/PlayniteMemories_ReFixed/releases/download/v1.2.0/PlayniteMemories_ReFixed_1.2.0.pext
     Changelog:
       - "Fork of ERROR0cai/PlayniteMemories_Fixed, which is itself a fork of John Wuller's PlayniteMemories (2br-2b)"
-      - "New: gamepad screenshot shortcut using the controller's native button (Xbox Share, PlayStation Create/Share, Switch Capture), powered by SDL3"
-      - "New: custom button combinations recorded from the controller in the settings (e.g. L3 + R3, Guide/Home), all connected controllers supported"
-      - "New: feedback after on-demand screenshots, each one optional and customizable - sound (built-in, Windows or custom file, with volume), screen flash (style, colour, intensity, duration) and controller rumble (strength, duration up to 2 s), with test buttons"
-      - "New: PNG or JPEG output with quality setting, cursor on/off separately for hotkey, gamepad and timed screenshots, capture the game window or the whole monitor, optional per-game subfolder"
+      - "New: video recording with FFmpeg - GPU screen capture (ddagrab) and hardware encoding (NVIDIA NVENC, AMD AMF, Intel Quick Sync, CPU x264 as fallback), system audio via WASAPI, runs in a separate low-priority process"
+      - "New: dedicated recording hotkey, and on the controller the capture button held for a configurable time (default 2 s) starts/stops a recording - a tap is still a screenshot and no screenshot is taken while you hold"
+      - "New: recording flashes - primary colour (red) when recording starts, secondary colour (green) when it ends, both configurable"
+      - "New: quality presets (Low / Standard / High / Custom) based on YouTube and OBS recommendations, encoder choice, frame rate, resolution, AAC audio quality, MP4 or MKV, FFmpeg download with SHA-256 check, encoder detection and a 5-second test recording"
+      - "New: safety limits - maximum length, minimum free disk space, automatic stop when the game closes, timed screenshots pause while recording"
+      - "New (from the ERROR0cai fork): file name template ({{game}}, {{date}}, {{time}}, {{datetime}}, {{ms}}, {{original}}), Playnite notifications, timed screenshots only while the game is in the foreground and never on a locked PC, test mode (every 10 s), rename imported files"
+      - "New: gamepad screenshot shortcut using the controller's native button (Xbox Share, PlayStation Create/Share, Switch Capture), custom combinations recorded from the controller, SDL3 running in a separate helper process"
+      - "New: feedback after screenshots, each part optional and customizable - sound (built-in, Windows or custom file, with volume), screen flash (style, colour, intensity, duration) and controller rumble (strength, duration up to 2 s), with test buttons"
+      - "New: PNG or JPEG output with quality, cursor on/off separately for hotkey, gamepad and timed screenshots, game window or whole monitor, optional per-game subfolder"
       - "New: fast capture pipeline - rapid presses are never lost, unique millisecond file names, flash never appears in screenshots"
-      - "New: connected-controller list and clearer prompts when recording gamepad combinations, scrollable settings page, open-screenshots-folder button"
       - "New: paths accept Windows variables (%USERPROFILE%, ...) and Playnite variables ({InstallDir}, {PlayniteDir}, ...)"
-      - "Fixed: Playnite losing controller input after a game closed - SDL3 now runs in a separate helper process (SharpMemoriesGamepadHelper.exe) instead of inside Playnite"
-      - "Fixed: crash after using the hotkey on 32-bit Playnite"
-      - "New: GitHub Actions workflow that builds and packages the .pext"
-      - "Changed: disabling automatic screenshots no longer disables the keyboard hotkey and the gamepad shortcut"
+      - "Performance: the controller helper reads input on events instead of constant polling, helpers only run while a game runs or the settings are open"
+      - "Fixed: Playnite losing controller input after a game closed (SDL3 now runs in its own process), crash after using the hotkey on 32-bit Playnite"
   - Version: 1.0.1
     RequiredApiVersion: 6.13.0
     ReleaseDate: 2025-11-22

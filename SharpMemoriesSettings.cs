@@ -72,6 +72,49 @@ namespace SharpMemories
         private bool cursorInTimed = false;
         private bool subfolderPerGame = true;
 
+        // Naming, notifications and timed-capture behaviour
+        private string fileNameTemplate = FileNaming.DefaultTemplate;
+        private bool notifyOnScreenshot = false;
+        private bool renameImportedFiles = false;
+        private bool timedOnlyWhenForeground = true;
+        private bool timedPauseWhileRecording = true;
+        private bool timedTestMode = false;
+
+        // Video recording
+        private bool enableRecording = true;
+        private bool enableRecordHotkey = true;
+        private Key recordHotkeyKey = Key.F10;
+        private bool recordHotkeyCtrl = false;
+        private bool recordHotkeyAlt = false;
+        private bool recordHotkeyShift = false;
+        private bool recordHotkeySuppressKey = true;
+        private bool gamepadRecordEnabled = true;
+        private bool gamepadRecordUseDefaults = true;
+        private ObservableCollection<string> gamepadRecordCombos = new ObservableCollection<string>();
+        private double gamepadRecordHoldSeconds = 2.0;
+        private string recordingFolder = string.Empty;
+        private string ffmpegPath = string.Empty;
+        private string recordPreset = "standard"; // low | standard | high | custom
+        private int recordFps = 60;
+        private int recordHeight = 0;             // 0 = monitor's own height
+        private int recordBitrateKbps = 0;        // custom preset only, 0 = automatic
+        private string recordEncoder = "auto";    // auto | nvenc | amf | qsv | x264
+        private string recordContainer = "mp4";   // mp4 | mkv
+        private bool recordAudio = true;
+        private int recordAudioKbps = 160;
+        private int recordAudioOffsetMs = 0;
+        private string recordCaptureArea = "monitor"; // monitor | game
+        private bool recordCursor = false;
+        private int recordMonitorIndex = -1;      // -1 = automatic
+        private bool recordLowPriority = true;
+        private int recordMaxMinutes = 0;         // 0 = unlimited
+        private int recordMinFreeMb = 1000;
+        private string recordFlashStartColor = "#FF2D2D";
+        private string recordFlashStopColor = "#2DFF5A";
+        private bool recordNotify = true;
+        private string probeSummary = string.Empty;
+        private string probeStamp = string.Empty;
+
         public bool Enabled { get => enabled; set => SetValue(ref enabled, value); }
         public int IntervalMinutes { get => intervalMinutes; set => SetValue(ref intervalMinutes, value); }
         public string OutputFolder { get => outputFolder; set => SetValue(ref outputFolder, value); }
@@ -129,6 +172,62 @@ namespace SharpMemories
         public bool IsJpeg => string.Equals(imageFormat, "jpg", StringComparison.OrdinalIgnoreCase)
                            || string.Equals(imageFormat, "jpeg", StringComparison.OrdinalIgnoreCase);
 
+        // Naming / notifications / timed capture
+        public string FileNameTemplate { get => fileNameTemplate; set => SetValue(ref fileNameTemplate, value); }
+        public bool NotifyOnScreenshot { get => notifyOnScreenshot; set => SetValue(ref notifyOnScreenshot, value); }
+        public bool RenameImportedFiles { get => renameImportedFiles; set => SetValue(ref renameImportedFiles, value); }
+        public bool TimedOnlyWhenForeground { get => timedOnlyWhenForeground; set => SetValue(ref timedOnlyWhenForeground, value); }
+        public bool TimedPauseWhileRecording { get => timedPauseWhileRecording; set => SetValue(ref timedPauseWhileRecording, value); }
+        public bool TimedTestMode { get => timedTestMode; set => SetValue(ref timedTestMode, value); }
+
+        // Video recording
+        public bool EnableRecording { get => enableRecording; set => SetValue(ref enableRecording, value); }
+        public bool EnableRecordHotkey { get => enableRecordHotkey; set => SetValue(ref enableRecordHotkey, value); }
+        public Key RecordHotkeyKey { get => recordHotkeyKey; set => SetValue(ref recordHotkeyKey, value); }
+        public bool RecordHotkeyCtrl { get => recordHotkeyCtrl; set => SetValue(ref recordHotkeyCtrl, value); }
+        public bool RecordHotkeyAlt { get => recordHotkeyAlt; set => SetValue(ref recordHotkeyAlt, value); }
+        public bool RecordHotkeyShift { get => recordHotkeyShift; set => SetValue(ref recordHotkeyShift, value); }
+        public bool RecordHotkeySuppressKey { get => recordHotkeySuppressKey; set => SetValue(ref recordHotkeySuppressKey, value); }
+        public bool GamepadRecordEnabled { get => gamepadRecordEnabled; set => SetValue(ref gamepadRecordEnabled, value); }
+        public bool GamepadRecordUseDefaults { get => gamepadRecordUseDefaults; set => SetValue(ref gamepadRecordUseDefaults, value); }
+        public ObservableCollection<string> GamepadRecordCombos { get => gamepadRecordCombos; set => SetValue(ref gamepadRecordCombos, value); }
+        public double GamepadRecordHoldSeconds { get => gamepadRecordHoldSeconds; set => SetValue(ref gamepadRecordHoldSeconds, value); }
+        public string RecordingFolder { get => recordingFolder; set => SetValue(ref recordingFolder, value); }
+        public string FfmpegPath { get => ffmpegPath; set => SetValue(ref ffmpegPath, value); }
+        public string RecordPreset { get => recordPreset; set { SetValue(ref recordPreset, value); OnPropertyChanged(nameof(IsRecordPresetCustom)); } }
+        public int RecordFps { get => recordFps; set => SetValue(ref recordFps, value); }
+        public int RecordHeight { get => recordHeight; set => SetValue(ref recordHeight, value); }
+        public int RecordBitrateKbps { get => recordBitrateKbps; set => SetValue(ref recordBitrateKbps, value); }
+        public string RecordEncoder { get => recordEncoder; set => SetValue(ref recordEncoder, value); }
+        public string RecordContainer { get => recordContainer; set => SetValue(ref recordContainer, value); }
+        public bool RecordAudio { get => recordAudio; set => SetValue(ref recordAudio, value); }
+        public int RecordAudioKbps { get => recordAudioKbps; set => SetValue(ref recordAudioKbps, value); }
+        public int RecordAudioOffsetMs { get => recordAudioOffsetMs; set => SetValue(ref recordAudioOffsetMs, value); }
+        public string RecordCaptureArea { get => recordCaptureArea; set => SetValue(ref recordCaptureArea, value); }
+        public bool RecordCursor { get => recordCursor; set => SetValue(ref recordCursor, value); }
+        public int RecordMonitorIndex { get => recordMonitorIndex; set => SetValue(ref recordMonitorIndex, value); }
+        public bool RecordLowPriority { get => recordLowPriority; set => SetValue(ref recordLowPriority, value); }
+        public int RecordMaxMinutes { get => recordMaxMinutes; set => SetValue(ref recordMaxMinutes, value); }
+        public int RecordMinFreeMb { get => recordMinFreeMb; set => SetValue(ref recordMinFreeMb, value); }
+        public string RecordFlashStartColor { get => recordFlashStartColor; set => SetValue(ref recordFlashStartColor, value); }
+        public string RecordFlashStopColor { get => recordFlashStopColor; set => SetValue(ref recordFlashStopColor, value); }
+        public bool RecordNotify { get => recordNotify; set => SetValue(ref recordNotify, value); }
+        public string ProbeSummary { get => probeSummary; set => SetValue(ref probeSummary, value); }
+        public string ProbeStamp { get => probeStamp; set => SetValue(ref probeStamp, value); }
+
+        [Playnite.SDK.Data.DontSerialize]
+        public bool IsRecordPresetCustom => string.Equals(recordPreset, "custom", StringComparison.OrdinalIgnoreCase);
+
+        public string GetRecordHotkeyDisplayString()
+        {
+            var parts = new List<string>();
+            if (recordHotkeyCtrl) parts.Add("Ctrl");
+            if (recordHotkeyAlt) parts.Add("Alt");
+            if (recordHotkeyShift) parts.Add("Shift");
+            parts.Add(recordHotkeyKey.ToString());
+            return string.Join(" + ", parts);
+        }
+
         public void ResetFeedbackToDefaults()
         {
             var d = new SharpMemoriesSettings();
@@ -145,6 +244,8 @@ namespace SharpMemories
             FeedbackRumble = d.feedbackRumble;
             FeedbackRumbleStrength = d.feedbackRumbleStrength;
             FeedbackRumbleMs = d.feedbackRumbleMs;
+            RecordFlashStartColor = d.recordFlashStartColor;
+            RecordFlashStopColor = d.recordFlashStopColor;
         }
 
         // Per-library hotkey enable property - exposed as dictionary
@@ -185,6 +286,24 @@ namespace SharpMemories
                 result.Add(GamepadButtons.DefaultShortcut(brand));
 
             foreach (var text in gamepadCombos)
+            {
+                var combo = GamepadButtons.ParseCombo(text);
+                if (combo != null && !result.Any(r => r.OrderBy(x => x).SequenceEqual(combo.OrderBy(x => x))))
+                    result.Add(combo);
+            }
+            return result;
+        }
+
+        /// <summary>Controller combinations that must be HELD to start/stop a recording.</summary>
+        public List<int[]> GetGamepadRecordCombos(GamepadBrand brand)
+        {
+            var result = new List<int[]>();
+            if (!enableGamepad || !enableRecording || !gamepadRecordEnabled) return result;
+
+            if (gamepadRecordUseDefaults)
+                result.Add(GamepadButtons.DefaultShortcut(brand));
+
+            foreach (var text in gamepadRecordCombos)
             {
                 var combo = GamepadButtons.ParseCombo(text);
                 if (combo != null && !result.Any(r => r.OrderBy(x => x).SequenceEqual(combo.OrderBy(x => x))))
@@ -272,10 +391,13 @@ namespace SharpMemories
                 isRecordingGamepad = value;
                 OnPropertyChanged();
                 OnPropertyChanged(nameof(GamepadRecordButtonText));
+                OnPropertyChanged(nameof(GamepadVideoRecordButtonText));
             }
         }
 
-        public string GamepadRecordButtonText => IsRecordingGamepad ? "Cancel" : "Record new combination";
+        private bool recordingTargetVideo;
+        public string GamepadRecordButtonText => IsRecordingGamepad && !recordingTargetVideo ? "Cancel" : "Record new combination";
+        public string GamepadVideoRecordButtonText => IsRecordingGamepad && recordingTargetVideo ? "Cancel" : "Record new combination";
 
         private string gamepadStatus = "Press \"Record\", then press (or hold) the button(s) you want on your controller and release them.";
         public string GamepadStatus
@@ -328,7 +450,7 @@ namespace SharpMemories
                 ConnectedControllersText = string.Join("\n", pads.Select(p =>
                 {
                     var native = GamepadButtons.ComboToDisplay(GamepadButtons.DefaultShortcut(p.Brand), p.Brand);
-                    return $"\u2022 {p.Name}  ({p.Brand})  -  native screenshot button: {native}";
+                    return $"\u2022 {p.Name}  ({p.Brand})  -  native button: {native}  (tap = screenshot, hold = video)";
                 }));
             });
         }
@@ -354,8 +476,10 @@ namespace SharpMemories
             GamepadManager.Release();
         }
 
-        public RelayCommand ToggleGamepadRecordingCommand => new RelayCommand(() =>
+        /// <param name="target">"video" = a combination to HOLD for recording, anything else = screenshot</param>
+        public RelayCommand<string> ToggleGamepadRecordingCommand => new RelayCommand<string>(target =>
         {
+            bool video = target == "video";
             if (IsRecordingGamepad)
             {
                 StopGamepadRecording();
@@ -376,6 +500,7 @@ namespace SharpMemories
                 return;
             }
 
+            recordingTargetVideo = video;
             IsRecordingGamepad = true;
             GamepadStatus = $"Listening on all controllers... press the button, or hold the combination, then release. ({RecordTimeoutSeconds}s)";
 
@@ -402,32 +527,39 @@ namespace SharpMemories
 
         private void OnComboRecorded(RecordingInfo info)
         {
+            bool video = recordingTargetVideo;
             StopGamepadRecording();
             if (info?.Buttons == null || info.Buttons.Length == 0) return;
-            AddCombo(info.Buttons, info.Brand, info.PadName);
+            AddCombo(info.Buttons, info.Brand, info.PadName, video);
         }
 
-        private void AddCombo(int[] buttons, GamepadBrand brand, string padName)
+        private void AddCombo(int[] buttons, GamepadBrand brand, string padName, bool video = false)
         {
             var combo = GamepadButtons.ComboToString(buttons);
             var display = GamepadButtons.ComboToDisplay(buttons, brand);
             var sorted = buttons.OrderBy(b => b).ToArray();
 
-            if (Settings.GamepadUseDefaults && GamepadButtons.DefaultShortcut(brand).OrderBy(b => b).SequenceEqual(sorted))
+            var targetList = video ? Settings.GamepadRecordCombos : Settings.GamepadCombos;
+            bool useDefaults = video ? Settings.GamepadRecordUseDefaults : Settings.GamepadUseDefaults;
+            string what = video ? "recording (hold)" : "screenshot";
+
+            if (useDefaults && GamepadButtons.DefaultShortcut(brand).OrderBy(b => b).SequenceEqual(sorted))
             {
-                GamepadStatus = $"{display} is already the native screenshot button of this controller - it works without adding it.";
+                GamepadStatus = $"{display} is already the native button of this controller for {what} - it works without adding it.";
                 return;
             }
 
-            if (Settings.GamepadCombos.Any(c => GamepadButtons.ParseCombo(c)?.OrderBy(b => b).SequenceEqual(sorted) == true))
+            if (targetList.Any(c => GamepadButtons.ParseCombo(c)?.OrderBy(b => b).SequenceEqual(sorted) == true))
             {
-                GamepadStatus = $"{display} is already in the list.";
+                GamepadStatus = $"{display} is already in the {what} list.";
                 return;
             }
 
-            Settings.GamepadCombos.Add(combo);
+            targetList.Add(combo);
 
             var note = string.Empty;
+            if (video)
+                note = $" Hold it for {Settings.GamepadRecordHoldSeconds:0.#} s to start or stop a recording.";
             if (buttons.Length == 1 && buttons[0] == GamepadButtons.Guide)
                 note = " Note: the Xbox/PS/Home button may also open the Game Bar, Steam or the console overlay - if it conflicts, use a combination.";
             else if (buttons.Length == 1 && buttons[0] <= 3)
@@ -467,6 +599,15 @@ namespace SharpMemories
             ManualCombo = string.Empty;
         });
 
+        public RelayCommand<string> RemoveGamepadRecordComboCommand => new RelayCommand<string>(combo =>
+        {
+            if (combo != null)
+            {
+                Settings.GamepadRecordCombos.Remove(combo);
+                GamepadStatus = $"Removed: {GamepadButtons.ComboStringToDisplay(combo)}";
+            }
+        });
+
         public RelayCommand<string> RemoveGamepadComboCommand => new RelayCommand<string>(combo =>
         {
             if (combo != null)
@@ -484,6 +625,161 @@ namespace SharpMemories
             GamepadManager?.StopRecording();
             IsRecordingGamepad = false;
         }
+
+        // ---- Video recording: hotkey ----
+
+        private bool isRecordingVideoHotkey;
+        public bool IsRecordingVideoHotkey
+        {
+            get => isRecordingVideoHotkey;
+            set
+            {
+                isRecordingVideoHotkey = value;
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(VideoRecordButtonText));
+            }
+        }
+
+        public string VideoRecordButtonText => IsRecordingVideoHotkey ? "Press a key combination..." : "Record Hotkey";
+        public string VideoHotkeyDisplayString => Settings?.GetRecordHotkeyDisplayString() ?? "None";
+
+        public void UpdateVideoHotkey(Key key, bool ctrl, bool alt, bool shift)
+        {
+            Settings.RecordHotkeyKey = key;
+            Settings.RecordHotkeyCtrl = ctrl;
+            Settings.RecordHotkeyAlt = alt;
+            Settings.RecordHotkeyShift = shift;
+            OnPropertyChanged(nameof(VideoHotkeyDisplayString));
+        }
+
+        // ---- Video recording: FFmpeg, encoders, test ----
+
+        /// <summary>Set by the plugin.</summary>
+        public FfmpegManager Ffmpeg { get; set; }
+        public RecordingManager Recording { get; set; }
+
+        private string ffmpegStatusText = string.Empty;
+        public string FfmpegStatusText { get => ffmpegStatusText; set { ffmpegStatusText = value; OnPropertyChanged(); } }
+
+        private string encoderStatusText = string.Empty;
+        public string EncoderStatusText { get => encoderStatusText; set { encoderStatusText = value; OnPropertyChanged(); } }
+
+        private string recordingTestStatus = string.Empty;
+        public string RecordingTestStatus { get => recordingTestStatus; set { recordingTestStatus = value; OnPropertyChanged(); } }
+
+        private bool isFfmpegBusy;
+        public bool IsFfmpegBusy
+        {
+            get => isFfmpegBusy;
+            set { isFfmpegBusy = value; OnPropertyChanged(); OnPropertyChanged(nameof(IsFfmpegIdle)); }
+        }
+        public bool IsFfmpegIdle => !isFfmpegBusy;
+
+        public void RefreshFfmpegStatus()
+        {
+            if (Ffmpeg == null) return;
+            var path = Ffmpeg.Find(Settings.FfmpegPath);
+            FfmpegStatusText = path != null
+                ? "FFmpeg found: " + path
+                : "FFmpeg is not installed. Recording needs it (one-time download, about 90 MB), or choose your own ffmpeg.exe below.";
+            EncoderStatusText = string.IsNullOrEmpty(Settings.ProbeSummary)
+                ? (path != null ? "Encoders not checked yet - click \"Detect encoders\"." : string.Empty)
+                : ProbeResult.FromSummary(Settings.ProbeSummary).ToDisplay();
+        }
+
+        public RelayCommand DownloadFfmpegCommand => new RelayCommand(async () =>
+        {
+            if (Ffmpeg == null || IsFfmpegBusy) return;
+            IsFfmpegBusy = true;
+            try
+            {
+                await Ffmpeg.DownloadAsync(msg => RunOnUi(() => FfmpegStatusText = msg), System.Threading.CancellationToken.None);
+                RunOnUi(RefreshFfmpegStatus);
+                await DetectEncodersAsync();
+            }
+            catch (Exception ex)
+            {
+                LogManager.GetLogger().Error(ex, "FFmpeg download failed");
+                RunOnUi(() => FfmpegStatusText = "Download failed: " + ex.Message);
+            }
+            finally
+            {
+                RunOnUi(() => IsFfmpegBusy = false);
+            }
+        });
+
+        public RelayCommand DetectEncodersCommand => new RelayCommand(async () =>
+        {
+            if (Ffmpeg == null || IsFfmpegBusy) return;
+            IsFfmpegBusy = true;
+            try { await DetectEncodersAsync(); }
+            finally { RunOnUi(() => IsFfmpegBusy = false); }
+        });
+
+        private async System.Threading.Tasks.Task DetectEncodersAsync()
+        {
+            var path = Ffmpeg.Find(Settings.FfmpegPath);
+            if (path == null) { RunOnUi(RefreshFfmpegStatus); return; }
+
+            RunOnUi(() => EncoderStatusText = "Testing encoders on this PC (a few seconds)...");
+            var result = await System.Threading.Tasks.Task.Run(() => Ffmpeg.Probe(path));
+            RunOnUi(() =>
+            {
+                if (result.Encoders.Count > 0)
+                {
+                    Settings.ProbeSummary = result.ToSummary();
+                    Settings.ProbeStamp = FfmpegManager.Stamp(path);
+                    EncoderStatusText = result.ToDisplay();
+                }
+                else
+                {
+                    EncoderStatusText = "Could not test the encoders (see the Playnite log).";
+                }
+            });
+        }
+
+        public RelayCommand RemoveFfmpegCommand => new RelayCommand(() =>
+        {
+            Ffmpeg?.DeleteBundled();
+            Settings.ProbeSummary = string.Empty;
+            Settings.ProbeStamp = string.Empty;
+            RefreshFfmpegStatus();
+        });
+
+        public RelayCommand TestRecordingCommand => new RelayCommand(async () =>
+        {
+            if (Recording == null) return;
+            if (Recording.IsBusyOrRecording)
+            {
+                RecordingTestStatus = "A recording is already running.";
+                return;
+            }
+
+            RecordingTestStatus = "Recording 5 seconds of your screen... (play some sound to test the audio)";
+            var file = await Recording.RunTestAsync(5);
+            RunOnUi(() =>
+            {
+                RecordingTestStatus = file != null && System.IO.File.Exists(file)
+                    ? "Saved: " + file + "  - open it to check picture and sound."
+                    : "The test recording failed: " + (Recording.LastError ?? "see recording.log in the extension data folder.");
+                if (file != null) RecordingManager.OpenInExplorer(file);
+            });
+        });
+
+        public RelayCommand OpenRecordingLogCommand => new RelayCommand(() =>
+        {
+            try
+            {
+                if (Ffmpeg != null && System.IO.File.Exists(Ffmpeg.LogPath))
+                    System.Diagnostics.Process.Start("notepad.exe", "\"" + Ffmpeg.LogPath + "\"");
+                else
+                    RecordingTestStatus = "No recording log yet.";
+            }
+            catch { }
+        });
+
+        public RelayCommand TestRecordStartFlashCommand => new RelayCommand(() => Feedback?.TestRecordingCue(true));
+        public RelayCommand TestRecordStopFlashCommand => new RelayCommand(() => Feedback?.TestRecordingCue(false));
 
         // ---- Feedback test / misc commands ----
 
@@ -568,6 +864,7 @@ namespace SharpMemories
             // Keeps controllers open while the page is visible: connected-controller list,
             // recording and the rumble test all need it.
             StartGamepadSession();
+            RefreshFfmpegStatus();
 
             // Populate library plugins list from Playnite API
             try
@@ -637,6 +934,23 @@ namespace SharpMemories
                     errors.Add("Choose a sound file, or switch the sound source to Built-in / Windows.");
                 else if (!System.IO.File.Exists(PathVariables.Expand(Settings.FeedbackSoundPath)))
                     errors.Add("The custom screenshot sound file does not exist.");
+            }
+            if (Settings.GamepadRecordHoldSeconds < 0.5 || Settings.GamepadRecordHoldSeconds > 10)
+                errors.Add("The hold time to start a recording must be between 0.5 and 10 seconds.");
+            if (Settings.RecordFps < 10 || Settings.RecordFps > 144)
+                errors.Add("Recording frame rate must be between 10 and 144.");
+            if (Settings.RecordAudioKbps < 64 || Settings.RecordAudioKbps > 512)
+                errors.Add("Audio bitrate must be between 64 and 512 kbps.");
+            if (Settings.RecordBitrateKbps != 0 && (Settings.RecordBitrateKbps < 1500 || Settings.RecordBitrateKbps > 150000))
+                errors.Add("Custom video bitrate must be 0 (automatic) or between 1500 and 150000 kbps.");
+            if (Settings.RecordAudioOffsetMs < -2000 || Settings.RecordAudioOffsetMs > 2000)
+                errors.Add("Audio offset must be between -2000 and 2000 ms.");
+            if (Settings.RecordMaxMinutes < 0) errors.Add("Maximum recording length cannot be negative.");
+            if (Settings.RecordMinFreeMb < 0) errors.Add("Minimum free disk space cannot be negative.");
+            foreach (var c in new[] { Settings.RecordFlashStartColor, Settings.RecordFlashStopColor })
+            {
+                try { System.Windows.Media.ColorConverter.ConvertFromString(c); }
+                catch { errors.Add("A recording flash colour is not valid. Use a value like #FF2D2D."); break; }
             }
             try
             {

@@ -114,6 +114,9 @@ Note: Adjust path if using Professional or Enterprise edition:
 - **GamepadButtons.cs** - SDL button names/aliases, per-brand friendly names and per-brand default screenshot button (Xbox/Switch: `misc1`, PlayStation: `back`)
 - **GamepadInputManager.cs** - ref-counted start/stop of the helper process, parses its output, combo detection (on press by default), recording for the settings UI, rumble commands
 - **PathVariables.cs** - expands %ENV% and Playnite `{Variables}` in user paths
+- **RecorderHelper/** - third exe project (`SharpMemoriesRecorder.exe`): `Program.cs` supervises FFmpeg (and `--probe` mode), `FfmpegCommand.cs` builds the command line (pure, unit-testable), `WasapiLoopback.cs` captures system audio with plain COM interop and feeds it to FFmpeg through a named pipe whose timeline is locked to the wall clock (T0); video frames are stamped with `setpts=RTCTIME-T0`, so both share one clock. Config is passed as a key=value file.
+- **RecordingManager.cs / FfmpegManager.cs / CaptureGeometry.cs / RecordingProfiles.cs** - plugin side: start/stop state machine (hotkey + hold toggle), FFmpeg locate/download(SHA-256)/probe, monitor geometry (physical pixels), quality presets
+- **FileNaming.cs / SessionState.cs** - file name templates; lock-screen detection for timed captures
 - **FeedbackManager.cs** - sound, click-through WPF flash overlay and rumble after on-demand captures
 - Settings: `EnableGamepad`, `GamepadUseDefaults`, `GamepadCombos`, `Feedback*`, `ImageFormat`, `JpegQuality`, `CaptureCursor`
 - `Enabled` now gates only timed capture + folder monitor, not the hotkey/gamepad shortcut

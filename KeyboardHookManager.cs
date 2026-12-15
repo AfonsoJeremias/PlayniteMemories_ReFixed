@@ -1,5 +1,6 @@
 using Playnite.SDK;
 using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Input;
@@ -32,43 +33,55 @@ namespace SharpMemories
         private Thread _thread;
         private uint _threadId;
 
-        private Action _hotkeyCallback;
-        private volatile int _targetVk;
-        private volatile bool _requireCtrl;
-        private volatile bool _requireAlt;
-        private volatile bool _requireShift;
-        private volatile bool _isEnabled;
-        private volatile bool _suppressKey;
-        private bool _keyHeld;
-        private bool _suppressedDown;
+        private class Binding
+        {
+            public string Id;
+            public int Vk;
+            public bool Ctrl, Alt, Shift, Suppress;
+            public Action Callback;
+            public bool KeyHeld;
+            public bool SuppressedDown;
+        }
+
+        // Replaced as a whole on every change, so the hook callback can iterate it without locking
+        private volatile Binding[] _bindings = new Binding[0];
+        private readonly object bindLock = new object();
 
         public KeyboardHookManager()
         {
             _proc = HookCallback;
         }
 
-        public void RegisterHotkey(Key key, bool ctrl, bool alt, bool shift, bool suppressKey, Action callback)
+        /// <summary>Registers (or replaces) a hotkey. Several can be active at once, each with its own id.</summary>
+        public void RegisterHotkey(string id, Key key, bool ctrl, bool alt, bool shift, bool suppressKey, Action callback)
         {
-            logger.Info($"Registering hotkey: {(ctrl ? "Ctrl+" : "")}{(alt ? "Alt+" : "")}{(shift ? "Shift+" : "")}{key} (suppress: {suppressKey})");
+            logger.Info($"Registering hotkey '{id}': {(ctrl ? "Ctrl+" : "")}{(alt ? "Alt+" : "")}{(shift ? "Shift+" : "")}{key} (suppress: {suppressKey})");
 
-            _targetVk = KeyInterop.VirtualKeyFromKey(key);
-            _requireCtrl = ctrl;
-            _requireAlt = alt;
-            _requireShift = shift;
-            _suppressKey = suppressKey;
-            _hotkeyCallback = callback;
-            _keyHeld = false;
-            _suppressedDown = false;
-            _isEnabled = true;
+            var binding = new Binding
+            {
+                Id = id,
+                Vk = KeyInterop.VirtualKeyFromKey(key),
+                Ctrl = ctrl, Alt = alt, Shift = shift,
+                Suppress = suppressKey,
+                Callback = callback
+            };
+
+            lock (bindLock)
+            {
+                var list = new List<Binding>(_bindings);
+                list.RemoveAll(b => b.Id == id);
+                list.Add(binding);
+                _bindings = list.ToArray();
+            }
 
             EnsureThread();
         }
 
+        /// <summary>Removes every hotkey and stops the hook thread.</summary>
         public void UnregisterHotkey()
         {
-            logger.Info("Unregistering hotkey");
-            _isEnabled = false;
-            _hotkeyCallback = null;
+            logger.Info("Unregistering hotkeys");
+            lock (bindLock) { _bindings = new Binding[0]; }
             StopThread();
         }
 
@@ -154,43 +167,48 @@ namespace SharpMemories
         {
             try
             {
-                if (nCode >= 0 && _isEnabled)
+                var bindings = _bindings;
+                if (nCode >= 0 && bindings.Length > 0)
                 {
                     int msg = (int)wParam;
                     int vk = Marshal.ReadInt32(lParam);
+                    bool down = msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN;
+                    bool up = msg == WM_KEYUP || msg == WM_SYSKEYUP;
 
-                    if (vk == _targetVk)
+                    if (down || up)
                     {
-                        bool down = msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN;
-                        bool up = msg == WM_KEYUP || msg == WM_SYSKEYUP;
+                        bool ctrl = IsDown(VK_CONTROL), alt = IsDown(VK_MENU), shift = IsDown(VK_SHIFT);
 
-                        if (down)
+                        foreach (var b in bindings)
                         {
-                            if (_keyHeld)
-                            {
-                                // Auto-repeat while held: one press = one screenshot
-                                if (_suppressedDown) return (IntPtr)1;
-                            }
-                            else if (IsDown(VK_CONTROL) == _requireCtrl &&
-                                     IsDown(VK_MENU) == _requireAlt &&
-                                     IsDown(VK_SHIFT) == _requireShift)
-                            {
-                                _keyHeld = true;
-                                _suppressedDown = _suppressKey;
+                            if (b.Vk != vk) continue;
 
-                                try { _hotkeyCallback?.Invoke(); }
-                                catch (Exception e) { logger.Error(e, "Error in hotkey callback"); }
-
-                                if (_suppressedDown) return (IntPtr)1;
-                            }
-                        }
-                        else if (up && _keyHeld)
-                        {
-                            _keyHeld = false;
-                            if (_suppressedDown)
+                            if (down)
                             {
-                                _suppressedDown = false;
-                                return (IntPtr)1;
+                                if (b.KeyHeld)
+                                {
+                                    // Auto-repeat while held: one press = one action
+                                    if (b.SuppressedDown) return (IntPtr)1;
+                                }
+                                else if (ctrl == b.Ctrl && alt == b.Alt && shift == b.Shift)
+                                {
+                                    b.KeyHeld = true;
+                                    b.SuppressedDown = b.Suppress;
+
+                                    try { b.Callback?.Invoke(); }
+                                    catch (Exception e) { logger.Error(e, $"Error in hotkey callback '{b.Id}'"); }
+
+                                    if (b.SuppressedDown) return (IntPtr)1;
+                                }
+                            }
+                            else if (b.KeyHeld)
+                            {
+                                b.KeyHeld = false;
+                                if (b.SuppressedDown)
+                                {
+                                    b.SuppressedDown = false;
+                                    return (IntPtr)1;
+                                }
                             }
                         }
                     }

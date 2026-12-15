@@ -75,14 +75,17 @@ namespace SharpMemoriesGamepadHelper
                 SyncPads();
                 var lastSync = DateTime.UtcNow;
                 var lastParentCheck = DateTime.UtcNow;
+                var lastRead = DateTime.UtcNow;
 
                 while (running)
                 {
                     bool needSync = false;
+                    bool buttonEvent = false;
                     while (Sdl3.SDL_PollEvent(eventBuffer))
                     {
                         uint type = (uint)Marshal.ReadInt32(eventBuffer);
                         if (type == Sdl3.EVENT_GAMEPAD_ADDED || type == Sdl3.EVENT_GAMEPAD_REMOVED) needSync = true;
+                        else if (type == Sdl3.EVENT_GAMEPAD_BUTTON_DOWN || type == Sdl3.EVENT_GAMEPAD_BUTTON_UP) buttonEvent = true;
                     }
 
                     var now = DateTime.UtcNow;
@@ -98,7 +101,17 @@ namespace SharpMemoriesGamepadHelper
                         if (!ParentAlive(parentPid)) break; // Playnite is gone
                     }
 
+                    // Read the button state only when SDL reported a change (plus a slow safety poll):
+                    // an idle controller costs almost no CPU.
+                    bool readNow = buttonEvent || needSync || (now - lastRead).TotalMilliseconds > 250;
+                    if (readNow) lastRead = now;
+
                     Pad[] snapshot;
+                    if (!readNow)
+                    {
+                        Thread.Sleep(8);
+                        continue;
+                    }
                     lock (padLock)
                     {
                         snapshot = new Pad[pads.Count];
@@ -119,7 +132,7 @@ namespace SharpMemoriesGamepadHelper
                         }
                     }
 
-                    Thread.Sleep(4);
+                    Thread.Sleep(8);
                 }
             }
             catch (Exception e)
